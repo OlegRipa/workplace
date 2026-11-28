@@ -110,8 +110,9 @@
       transform-origin: 0 0;
     }
     #score-wrap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-    g.note.selected, g.note.selected *, g.rest.selected, g.rest.selected * { fill: var(--select); stroke: var(--select); }
-    #score g.note.playing, #score g.note.playing * { fill: var(--accent); stroke: var(--accent); }
+    /* color too: Verovio strokes stems etc. with currentColor */
+    g.note.selected, g.note.selected *, g.rest.selected, g.rest.selected * { color: var(--select); fill: var(--select); stroke: var(--select); }
+    #score g.note.playing, #score g.note.playing * { color: var(--accent); fill: var(--accent); stroke: var(--accent); }
 
     /* ---------- Edit panel (big touch targets) ---------- */
     #editor {
@@ -141,7 +142,9 @@
       touch-action: none;             /* drags move notes, not the page */
       user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     }
-    #zoom > svg { width: 100%; height: auto; max-height: 210px; display: block; color: var(--ink); fill: var(--ink); }
+    #zoom > svg { width: 100%; height: auto; max-height: 210px; display: block; }
+    /* every SVG level (Verovio nests one inside), like the main score */
+    #zoom svg { color: var(--ink); fill: var(--ink); }
     #zoom.dragging g.note.selected { filter: drop-shadow(0 0 6px var(--select)); }
     #zoom-badge {
       position: absolute; top: 8px; right: 8px; pointer-events: none;
@@ -271,7 +274,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v14 · drag</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v15 · drag</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
