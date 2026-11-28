@@ -7,7 +7,7 @@
 //   title, composer, tempo,            // tempo in quarter notes per minute
 //   key: 2,                            // fifths: 2 = D major, -1 = F major
 //   meter: { count: 4, unit: 4 },
-//   staves: [{ clef: 'G', line: 2, label: 'Treble' }, { clef: 'F', line: 4, label: 'Bass' }],
+//   staves: [{ name: 'Melody', clef: 'G', line: 2, muted: false }, ...],   // one per voice
 //   measures: [ { staves: [ [event, ...], [event, ...] ] } ]
 // }
 // event: { id, rest: true|false, dur: 1|2|4|8|16, dots: 0|1, step: 'C'..'B', oct, alter: -1|0|1 }
@@ -100,8 +100,8 @@
       key,
       meter: { count: 4, unit: 4 },
       staves: [
-        { clef: 'G', line: 2, label: 'Treble' },
-        { clef: 'F', line: 4, label: 'Bass' },
+        { name: 'Melody', clef: 'G', line: 2, muted: false },
+        { name: 'Bass', clef: 'F', line: 4, muted: false },
       ],
       measures: melody.map((m, i) => ({ staves: [parse(m), parse(bass[i])] })),
     };
@@ -115,6 +115,7 @@
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const ACC = { '-2': 'ff', '-1': 'f', 0: 'n', 1: 's', 2: 'x' };
 
+  // opts.staves: subset of voice indexes to export (for the zoom view)
   // opts.measures: subset of measure indexes to export (for the zoom view)
   // opts.idPrefix: prefix for xml:ids (the zoom view must not clash with the main score)
   function toMEI(score, opts = {}) {
@@ -142,16 +143,21 @@
     }
     out += `<keySig sig="${keySig}"/>` +
       (showMeter ? `<meterSig count="${score.meter.count}" unit="${score.meter.unit}"/>` : '') +
-      `<staffGrp symbol="brace" bar.thru="true">`;
-    score.staves.forEach((st, s) => {
-      out += `<staffDef n="${s + 1}" lines="5"><clef shape="${st.clef}" line="${st.line}"/></staffDef>`;
+      `<staffGrp symbol="${isPianoPair(score) ? 'brace' : 'bracket'}" bar.thru="true">`;
+    const voices = score.staves.map((st, s) => s).filter(s => !opts.staves || opts.staves.includes(s));
+    voices.forEach((s, k) => {
+      const st = score.staves[s];
+      const label = !only && score.staves.length > 1 && st.name
+        ? `<label>${esc(st.name)}</label><labelAbbr>${esc(abbr(st.name))}</labelAbbr>` : '';
+      out += `<staffDef n="${k + 1}" lines="5">${label}<clef shape="${st.clef}" line="${st.line}"/></staffDef>`;
     });
     out += '</staffGrp></scoreDef><section>';
     score.measures.forEach((m, mi) => {
       if (only && !only.includes(mi)) return;
       out += `<measure n="${mi + 1}" xml:id="${prefix}m${mi}">`;
-      m.staves.forEach((events, s) => {
-        out += `<staff n="${s + 1}"><layer n="1">`;
+      voices.forEach((s, k) => {
+        const events = m.staves[s];
+        out += `<staff n="${k + 1}" xml:id="${prefix}st${mi}_${s}"><layer n="1">`;
         const state = {};   // accidentals in force in this bar: "F4" -> alter
         const inForce = (step, oct) => {
           const k = step + oct;
@@ -178,6 +184,77 @@
     });
     out += '</section></score></mdiv></body></music></mei>';
     return out;
+  }
+
+  function abbr(name) {
+    const w = String(name).trim();
+    return w.length <= 4 ? w : w.slice(0, 3) + '.';
+  }
+
+  const isPianoPair = score => score.staves.length === 2 &&
+    score.staves[0].clef === 'G' && score.staves[1].clef === 'F';
+
+  // ---------------- Voices ----------------
+  const CLEFS = { G: { clef: 'G', line: 2 }, F: { clef: 'F', line: 4 } };
+  const PRESETS = [
+    { name: 'Soprano', clef: 'G' }, { name: 'Alto', clef: 'G' },
+    { name: 'Tenor', clef: 'F' }, { name: 'Bass', clef: 'F' },
+  ];
+
+  // Next sensible name/clef for a new voice: SATB names first, then "Voice N".
+  function nextVoicePreset(score) {
+    const used = new Set(score.staves.map(v => v.name));
+    const p = PRESETS.find(p => !used.has(p.name));
+    if (p) return p;
+    let n = score.staves.length + 1;
+    while (used.has('Voice ' + n)) n++;
+    return { name: 'Voice ' + n, clef: 'G' };
+  }
+
+  function addVoice(score, preset) {
+    const sc = clone(score);
+    const p = preset || nextVoicePreset(sc);
+    sc.staves.push({ name: p.name, ...CLEFS[p.clef], muted: false });
+    sc.measures.forEach(m => m.staves.push(restsFor(measureTicks(sc))));
+    return { score: sc, voice: sc.staves.length - 1 };
+  }
+
+  function removeVoice(score, v) {
+    if (score.staves.length <= 1) return { error: 'You need at least one voice' };
+    const sc = clone(score);
+    sc.staves.splice(v, 1);
+    sc.measures.forEach(m => m.staves.splice(v, 1));
+    return { score: sc };
+  }
+
+  function moveVoice(score, v, dir) {
+    const to = v + dir;
+    if (to < 0 || to >= score.staves.length) return { score };
+    const sc = clone(score);
+    const swap = arr => { const t = arr[v]; arr[v] = arr[to]; arr[to] = t; };
+    swap(sc.staves);
+    sc.measures.forEach(m => swap(m.staves));
+    return { score: sc, voice: to };
+  }
+
+  function updateVoice(score, v, changes) {
+    const sc = clone(score);
+    const st = sc.staves[v];
+    if (changes.clef) Object.assign(st, CLEFS[changes.clef]);
+    if ('name' in changes) st.name = String(changes.name).slice(0, 40);
+    if ('muted' in changes) st.muted = !!changes.muted;
+    return { score: sc };
+  }
+
+  // Older saved scores (before voices) -> current shape.
+  function normalize(score) {
+    if (!score || !Array.isArray(score.staves)) return score;
+    score.staves.forEach((st, i) => {
+      if (!st.name) st.name = st.label === 'Treble' ? 'Melody' : (st.label || 'Voice ' + (i + 1));
+      delete st.label;
+      if (st.muted === undefined) st.muted = false;
+    });
+    return score;
   }
 
   // ---------------- Lookup ----------------
@@ -347,5 +424,6 @@
     sampleScore, emptyMeasure, toMEI, indexIds, get, clampSel, step, switchStaff,
     setPitch, setMidi, toNote, toRest, nudge, setAccidental, setDuration,
     addMeasureAfter, deleteMeasure, isValid, clone,
+    addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

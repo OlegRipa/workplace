@@ -13,7 +13,7 @@
   let idIndex = new Map();   // event id -> { m, s, i }
   let past = [], future = [];
   let tkZoom = null;
-  const octave = [4, 3];     // keyboard octave per staff (treble, bass)
+  const octave = [];         // keyboard octave per voice
 
   const panel = $('editor');
   const zoomEl = $('zoom');
@@ -22,7 +22,7 @@
   // ---------------- Storage ----------------
   function loadSaved() {
     try {
-      const s = JSON.parse(localStorage.getItem(STORE));
+      const s = M.normalize(JSON.parse(localStorage.getItem(STORE)));
       if (M.isValid(s)) return s;
     } catch (e) {}
     return M.sampleScore();
@@ -40,7 +40,7 @@
     if (past.length > 500) past.shift();
     future = [];
     score = result.score;
-    sel = result.sel;
+    if ('sel' in result) sel = result.sel;
     refresh();
   }
   function undo() {
@@ -68,6 +68,7 @@
     showScore(score);           // main score + playback timing (page code)
     updateHistoryButtons();
     if (sel) { renderPanel(); highlightSelection(); }
+    if (!$('voices').hidden) renderVoices();
   }
 
   // ---------------- Selection ----------------
@@ -95,7 +96,18 @@
     }
   }
   // Called by the page after every main-score render.
-  window.onScoreRendered = highlightSelection;
+  window.onScoreRendered = () => {
+    highlightSelection();
+    score.staves.forEach((v, s) => {
+      if (!v.muted) return;
+      score.measures.forEach((m, mi) => document.getElementById(`st${mi}_${s}`)?.classList.add('muted'));
+    });
+  };
+  // Used by playback: notes of muted voices are not played.
+  window.isMutedNote = id => {
+    const pos = idIndex.get(id);
+    return !!(pos && score.staves[pos.s].muted);
+  };
 
   function scrollSelectionIntoView() {
     const el = sel && document.getElementById(M.get(score, sel).id);
@@ -153,17 +165,14 @@
         pageMarginLeft: 30, pageMarginRight: 30, pageMarginTop: 10, pageMarginBottom: 10,
       });
     }
-    tkZoom.loadData(M.toMEI(score, { measures: [sel.m], idPrefix: 'z' }));
+    tkZoom.loadData(M.toMEI(score, { measures: [sel.m], staves: [sel.s], idPrefix: 'z' }));
     zoomEl.innerHTML = tkZoom.renderToSVG(1);
   }
 
   function renderPanel() {
     if (!sel) return;
     const ev = M.get(score, sel);
-    const st = score.staves[sel.s];
-    $('ed-label').textContent = `Bar ${sel.m + 1} of ${score.measures.length}`;
-    document.querySelectorAll('#ed-staff button').forEach(b =>
-      b.classList.toggle('on', +b.dataset.staff === sel.s));
+    renderVoiceTabs();
     renderZoom();
     // durations
     document.querySelectorAll('#ed-durs [data-dur]').forEach(b =>
@@ -174,10 +183,33 @@
       $(id).classList.toggle('on', !ev.rest && ev.alter === a);
       $(id).disabled = ev.rest;
     }
-    $('ed-up').disabled = $('ed-down').disabled = false;
     renderKeyboard(ev);
-    $('ed-oct').textContent = `C${octave[sel.s]}`;
-    void st;
+    $('ed-oct').textContent = `C${octaveFor(sel.s)}`;
+  }
+
+  // Voice tabs in the edit panel (scroll sideways when there are many).
+  function renderVoiceTabs() {
+    const box = $('ed-voices');
+    const sig = score.staves.map(v => v.name + v.muted).join('|') + '#' + sel.s;
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.innerHTML = '';
+    score.staves.forEach((v, s) => {
+      const b = document.createElement('button');
+      b.textContent = v.name;
+      b.className = (s === sel.s ? 'on ' : '') + (v.muted ? 'muted-voice' : '');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', s === sel.s);
+      b.addEventListener('click', () => setSel(M.switchStaff(score, sel, s)));
+      box.appendChild(b);
+    });
+    box.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  // Keyboard octave for a voice: follow its clef (treble C4, bass C3).
+  function octaveFor(s) {
+    if (octave[s] === undefined) octave[s] = score.staves[s].clef === 'F' ? 3 : 4;
+    return octave[s];
   }
 
   // ---------------- Keyboard ----------------
@@ -206,7 +238,7 @@
     kbd.addEventListener('click', e => {
       const key = e.target.closest('.key');
       if (!key || !sel) return;
-      const midi = 12 * (octave[sel.s] + 1) + +key.dataset.semi;
+      const midi = 12 * (octaveFor(sel.s) + 1) + +key.dataset.semi;
       const cur = M.get(score, sel);
       previewNote(midi);
       let r = M.setMidi(score, sel, midi);
@@ -230,7 +262,7 @@
   function renderKeyboard(ev) {
     const midi = ev.rest ? -1 : M.midiOf(ev);
     document.querySelectorAll('#kbd .key').forEach(k => {
-      k.classList.toggle('on', 12 * (octave[sel.s] + 1) + +k.dataset.semi === midi);
+      k.classList.toggle('on', 12 * (octaveFor(sel.s) + 1) + +k.dataset.semi === midi);
     });
   }
 
@@ -239,10 +271,74 @@
   function toast(msg) {
     const t = $('toast');
     t.textContent = msg;
-    t.style.bottom = ((panel.hidden ? 0 : panel.offsetHeight) + 12) + 'px';
+    t.style.top = (document.querySelector('header').offsetHeight + 10) + 'px';
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), 2200);
+  }
+
+  // ---------------- Sheets ----------------
+  function openSheet(id) {
+    closeSheets();
+    $(id).hidden = false;
+    $('backdrop').hidden = false;
+  }
+  function closeSheets() {
+    $('menu').hidden = true;
+    $('voices').hidden = true;
+    $('backdrop').hidden = true;
+  }
+
+  // newVoice: where the selected voice ends up (after move/remove)
+  function voiceCommit(result, newVoice) {
+    if (result.error) { toast(result.error); return; }
+    let ns = null;
+    if (sel) ns = M.clampSel(result.score, { ...sel, s: newVoice === undefined ? sel.s : newVoice });
+    octave.length = 0;      // keyboard octaves follow the (possibly new) clefs
+    commit({ score: result.score, sel: ns });
+  }
+
+  function renderVoices() {
+    const list = $('voice-list');
+    list.innerHTML = '';
+    score.staves.forEach((v, s) => {
+      const row = document.createElement('div');
+      row.className = 'voice-row';
+      row.innerHTML = `
+        <input type="text" aria-label="Voice name" maxlength="40">
+        <button class="clef" aria-label="Clef">${v.clef === 'F' ? '𝄢' : '𝄞'}</button>
+        <button class="mute${v.muted ? ' on' : ''}" aria-label="${v.muted ? 'Unmute' : 'Mute'}">${v.muted ? '🔇' : '🔊'}</button>
+        <button class="up" aria-label="Move up" ${s === 0 ? 'disabled' : ''}>↑</button>
+        <button class="down" aria-label="Move down" ${s === score.staves.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="del" aria-label="Remove voice" ${score.staves.length === 1 ? 'disabled' : ''}>✕</button>`;
+      const input = row.querySelector('input');
+      input.value = v.name;
+      input.addEventListener('change', () => {
+        const name = input.value.trim();
+        if (name && name !== v.name) voiceCommit(M.updateVoice(score, s, { name }));
+        else input.value = v.name;
+      });
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+      row.querySelector('.clef').addEventListener('click', () =>
+        voiceCommit(M.updateVoice(score, s, { clef: v.clef === 'F' ? 'G' : 'F' })));
+      row.querySelector('.mute').addEventListener('click', () =>
+        voiceCommit(M.updateVoice(score, s, { muted: !v.muted })));
+      const move = dir => {
+        const r = M.moveVoice(score, s, dir);
+        let nv = sel && sel.s;
+        if (sel && sel.s === s) nv = r.voice;
+        else if (sel && sel.s === r.voice) nv = s;
+        voiceCommit(r, nv === null ? undefined : nv);
+      };
+      row.querySelector('.up').addEventListener('click', () => move(-1));
+      row.querySelector('.down').addEventListener('click', () => move(1));
+      row.querySelector('.del').addEventListener('click', () => {
+        const r = M.removeVoice(score, s);
+        if (!r.error) toast(`"${v.name}" removed — ↶ to undo`);
+        voiceCommit(r, sel ? (sel.s > s ? sel.s - 1 : Math.min(sel.s, score.staves.length - 2)) : undefined);
+      });
+      list.appendChild(row);
+    });
   }
 
   // ---------------- Wiring ----------------
@@ -270,8 +366,6 @@
     on('ed-close', closePanel);
     on('ed-prev', () => sel && setSel(M.step(score, sel, -1)));
     on('ed-next', () => sel && setSel(M.step(score, sel, 1)));
-    document.querySelectorAll('#ed-staff button').forEach(b =>
-      b.addEventListener('click', () => sel && setSel(M.switchStaff(score, sel, +b.dataset.staff))));
 
     document.querySelectorAll('#ed-durs [data-dur]').forEach(b =>
       b.addEventListener('click', () => sel && commit(M.setDuration(score, sel, +b.dataset.dur, M.get(score, sel).dots))));
@@ -292,8 +386,8 @@
       preview();
     });
 
-    on('oct-down', () => { if (sel && octave[sel.s] > 1) { octave[sel.s]--; renderPanel(); } });
-    on('oct-up', () => { if (sel && octave[sel.s] < 7) { octave[sel.s]++; renderPanel(); } });
+    on('oct-down', () => { if (sel && octaveFor(sel.s) > 1) { octave[sel.s]--; renderPanel(); } });
+    on('oct-up', () => { if (sel && octaveFor(sel.s) < 7) { octave[sel.s]++; renderPanel(); } });
 
     on('ed-addbar', () => sel && commit(M.addMeasureAfter(score, sel)));
     on('ed-delbar', () => sel && commit(M.deleteMeasure(score, sel)));
@@ -305,8 +399,31 @@
       playFrom((t / (M.TPW / 4)) * 60 / score.tempo);
     });
     on('ed-reset', () => {
-      commit({ score: M.sampleScore(), sel: { m: 0, s: 0, i: 0 } });
-      toast('Sample restored — Undo brings your version back');
+      closeSheets();
+      commit({ score: M.sampleScore(), sel: sel ? { m: 0, s: 0, i: 0 } : null });
+      toast('Sample restored — ↶ brings your version back');
+    });
+
+    on('ed-more', () => {
+      const row = $('ed-more-row');
+      row.hidden = !row.hidden;
+      $('ed-more').classList.toggle('on', !row.hidden);
+      $('ed-more').setAttribute('aria-expanded', !row.hidden);
+      document.body.style.paddingBottom = panel.offsetHeight + 'px';
+    });
+
+    // Menu + voices sheets
+    on('btn-menu', () => openSheet('menu'));
+    on('menu-close', closeSheets);
+    on('menu-voices', () => { closeSheets(); openSheet('voices'); renderVoices(); });
+    on('voices-close', closeSheets);
+    on('backdrop', closeSheets);
+    on('voice-add', () => {
+      const r = M.addVoice(score);
+      commit({ score: r.score });
+      // focus the new name so it can be renamed straight away
+      const inputs = document.querySelectorAll('#voice-list input');
+      inputs[inputs.length - 1]?.scrollIntoView({ block: 'nearest' });
     });
 
     on('btn-undo', undo);

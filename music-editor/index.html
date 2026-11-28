@@ -64,9 +64,10 @@
       top: 0;
       z-index: 10;
     }
-    header .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    header h1 { font-size: 1.2rem; margin: 0 auto 0 0; }
-    .icon-btn { min-width: 48px; padding: 8px 10px; font-size: 1.15rem; line-height: 1; }
+    header .row { display: flex; align-items: center; gap: 8px; }
+    header .spacer { flex: 1; }
+    header #btn-playstop, header #btn-playpause { min-width: 84px; height: 44px; }
+    .icon-btn { min-width: 44px; height: 44px; padding: 0 8px; font-size: 1.15rem; line-height: 1; }
     header a { color: var(--muted); font-size: 0.9rem; }
     button {
       font: inherit;
@@ -81,8 +82,8 @@
     @media (hover: hover) { button:hover:not(:disabled) { background: var(--surface-hover); } }
     button:active:not(:disabled) { background: var(--surface-hover); }
     button:disabled { opacity: 0.5; cursor: default; }
-    #btn-theme { min-width: 0; padding: 8px 12px; }
-    #status { color: var(--muted); font-size: 0.9rem; }
+    #status { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+    #status:empty { display: none; }
     #version { color: var(--faint); font-size: 0.8rem; }
     main { padding: 16px; }
     #score-wrap {
@@ -126,12 +127,11 @@
     #editor button { min-width: 0; padding: 0; height: 48px; font-size: 1.1rem; }
     #editor button.on { background: var(--select-bg); border-color: var(--select); color: var(--select); }
     .ed-top { display: flex; align-items: center; gap: 8px; }
-    #ed-label { font-weight: 600; margin-right: auto; }
-    #ed-staff { display: flex; }
-    #ed-staff button { width: 76px; border-radius: 0; }
-    #ed-staff button:first-child { border-radius: 6px 0 0 6px; }
-    #ed-staff button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
-    #ed-close { width: 76px; }
+    #ed-voices { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    #ed-voices::-webkit-scrollbar { display: none; }
+    #ed-voices button { flex: none; padding: 0 14px !important; height: 44px !important; font-size: 1rem !important; white-space: nowrap; }
+    #ed-voices button.muted-voice { text-decoration: line-through; opacity: 0.6; }
+    #ed-close { width: 48px; height: 44px !important; }
     .zoom-row { display: grid; grid-template-columns: 52px 1fr 52px; gap: 6px; align-items: stretch; }
     .zoom-row > button { height: auto !important; font-size: 1.4rem !important; }
     #zoom {
@@ -153,11 +153,45 @@
     #kbd .key.black { background: var(--key-black); border: 1px solid #000; height: 58% !important; z-index: 1; }
     #kbd .key.on { background: var(--select) !important; color: #fff; border-color: var(--select); }
     .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    #ed-more-row[hidden] { display: none; }
+    #ed-more-row button { font-size: 1rem !important; }
+    g.staff.muted { opacity: 0.35; }
+
+    /* ---------- Sheets (menu, voices) ---------- */
+    #backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 40; }
+    #backdrop[hidden] { display: none; }
+    .sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+      background: var(--surface); border-top: 1px solid var(--border);
+      border-radius: 14px 14px 0 0;
+      padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 85vh; overflow-y: auto;
+    }
+    .sheet[hidden] { display: none; }
+    .sheet-title { font-weight: 600; font-size: 1.1rem; margin: 0 2px 4px; }
+    .sheet-item {
+      display: flex; align-items: center; justify-content: center;
+      height: 52px; font-size: 1.05rem; text-decoration: none; color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+    }
+    .sheet-item.add { border-style: dashed; }
+    .sheet-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+    .sheet-foot > span { margin-right: auto; color: var(--faint); font-size: 0.85rem; }
+    .sheet-done { height: 48px; min-width: 110px; font-weight: 600; }
+    .voice-row { display: grid; grid-template-columns: 1fr 50px 48px 40px 40px 44px; gap: 5px; align-items: center; }
+    .voice-row input {
+      font: inherit; font-size: 1rem; height: 50px; min-width: 0; padding: 0 8px;
+      color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .voice-row button { min-width: 0; padding: 0; height: 50px; font-size: 1.15rem; }
+    .voice-row .clef { font-size: 1.6rem; line-height: 1; }
+    .voice-row .mute.on { color: var(--accent); border-color: var(--accent); }
     #ed-durs svg { width: 22px; height: 30px; fill: currentColor; stroke: currentColor; }
     #ed-reset { height: 36px !important; font-size: 0.85rem !important; color: var(--muted); background: transparent; border-style: dashed; }
     #toast {
-      position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px;
+      position: fixed; left: 50%; transform: translateX(-50%); top: 72px;
       background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 30;
       font-size: 0.95rem; max-width: 90vw; text-align: center;
     }
@@ -167,17 +201,13 @@
 <body>
   <header>
     <div class="row">
-      <h1>Music Editor</h1>
-      <button id="btn-undo" class="icon-btn" aria-label="Undo" title="Undo" disabled>↶</button>
-      <button id="btn-redo" class="icon-btn" aria-label="Redo" title="Redo" disabled>↷</button>
-      <button id="btn-theme" type="button" aria-label="Switch theme"></button>
-    </div>
-    <div class="row">
       <button id="btn-playstop" disabled>Play</button>
       <button id="btn-playpause" disabled>Play</button>
-      <span id="status">Loading score engine…</span>
-      <span id="version">v11 · editor</span>
-      <a href="../">← Home</a>
+      <span id="status">Loading…</span>
+      <span class="spacer"></span>
+      <button id="btn-undo" class="icon-btn" aria-label="Undo" title="Undo" disabled>↶</button>
+      <button id="btn-redo" class="icon-btn" aria-label="Redo" title="Redo" disabled>↷</button>
+      <button id="btn-menu" class="icon-btn" aria-label="Menu" title="Menu">☰</button>
     </div>
   </header>
   <main>
@@ -189,11 +219,8 @@
 
   <div id="editor" hidden>
     <div class="ed-top">
-      <span id="ed-label">Bar 1</span>
-      <div id="ed-staff" role="group" aria-label="Staff">
-        <button data-staff="0">Treble</button><button data-staff="1">Bass</button>
-      </div>
-      <button id="ed-close">Done</button>
+      <div id="ed-voices" role="tablist" aria-label="Voice"></div>
+      <button id="ed-close" class="icon-btn" aria-label="Close editor">✕</button>
     </div>
     <div class="zoom-row">
       <button id="ed-prev" aria-label="Previous note">◀</button>
@@ -213,21 +240,40 @@
       <button data-dur="16" aria-label="Sixteenth note"><svg viewBox="0 0 22 30"><ellipse cx="7" cy="23" rx="6" ry="4.5" transform="rotate(-20 7 23)"/><line x1="12.6" y1="22" x2="12.6" y2="2" stroke-width="2"/><path d="M12.6 2 q1 6 8 10 M12.6 8 q1 6 8 10" fill="none" stroke-width="2.2"/></svg></button>
       <button id="ed-dot" aria-label="Dotted">•</button>
     </div>
-    <div class="grid6">
-      <button id="ed-up" aria-label="Pitch up">▲</button>
-      <button id="ed-down" aria-label="Pitch down">▼</button>
+    <div class="grid5">
       <button id="ed-flat" aria-label="Flat">♭</button>
       <button id="ed-nat" aria-label="Natural">♮</button>
       <button id="ed-sharp" aria-label="Sharp">♯</button>
       <button id="ed-rest">Rest</button>
+      <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
     </div>
-    <div class="grid3">
+    <div id="ed-more-row" class="grid5" hidden>
+      <button id="ed-up" aria-label="Pitch up">▲</button>
+      <button id="ed-down" aria-label="Pitch down">▼</button>
       <button id="ed-addbar">+ Bar</button>
       <button id="ed-delbar">− Bar</button>
-      <button id="ed-playhere">▶ From here</button>
+      <button id="ed-playhere" aria-label="Play from here">▶ Here</button>
     </div>
-    <button id="ed-reset">Start over with the sample piece</button>
   </div>
+
+  <!-- Menu -->
+  <div id="menu" class="sheet" hidden>
+    <button id="menu-voices" class="sheet-item">Voices…</button>
+    <button id="btn-theme" class="sheet-item" type="button"></button>
+    <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
+    <a class="sheet-item" href="../">← Home</a>
+    <div class="sheet-foot"><span id="version">v12 · voices</span><button id="menu-close" class="sheet-done">Close</button></div>
+  </div>
+
+  <!-- Voices -->
+  <div id="voices" class="sheet" hidden>
+    <div class="sheet-title">Voices</div>
+    <div id="voice-list"></div>
+    <button id="voice-add" class="sheet-item add">+ Add voice</button>
+    <div class="sheet-foot"><span class="muted-note">Changes can be undone with ↶</span><button id="voices-close" class="sheet-done">Done</button></div>
+  </div>
+  <div id="backdrop" hidden></div>
+
   <div id="toast" hidden></div>
 
   <script>
@@ -394,6 +440,7 @@
       loadSample(sampleFor(midi)).then(() => {
         if (!audioCtx || !masterGain) return;
         scheduleNote(midi, audioCtx.currentTime + 0.005, 0.45);
+        activeNodes.pop();   // previews end by themselves; don't track them as playback
       }).catch(() => {});
     }
 
@@ -640,7 +687,7 @@
       } else if (now - stuckSince > 1500) {
         pause();
         resetAudio();
-        statusEl.textContent = 'Audio was asleep — tap Play again';
+        statusEl.textContent = 'Tap Play again';
         return;
       }
       if (!markerLive) {
@@ -747,6 +794,7 @@
       stuckSince = 0;
       for (const n of notes) {
         if (n.end <= offset) continue;
+        if (window.isMutedNote && isMutedNote(n.id)) continue;   // muted voice
         const start = Math.max(n.start, offset);
         // Resuming in the middle of a note: start the sample part-way through.
         scheduleNote(n.pitch, ctxStartTime + (start - offset), n.end - start, start - n.start);
@@ -795,9 +843,9 @@
     }
 
     function updateButtons() {
-      btnPlayStop.textContent = state === 'playing' ? 'Stop' : 'Play';
-      btnPlayPause.textContent = state === 'playing' ? 'Pause' : (state === 'paused' ? 'Resume' : 'Play');
-      statusEl.textContent = state === 'playing' ? 'Playing' : (state === 'paused' ? 'Paused' : 'Tap the music to edit');
+      btnPlayStop.textContent = state === 'playing' ? '■ Stop' : '▶ Play';
+      btnPlayPause.textContent = state === 'playing' ? '❚❚ Pause' : (state === 'paused' ? '▶ Resume' : '▶ Play');
+      statusEl.textContent = '';
     }
 
     // Button 1: Play / Stop (stop returns to the beginning)
@@ -826,7 +874,7 @@
     const btnTheme = document.getElementById('btn-theme');
     function applyTheme(t) {
       document.documentElement.dataset.theme = t;
-      btnTheme.textContent = t === 'dark' ? '☀︎ Light' : '☾ Dark';
+      btnTheme.textContent = t === 'dark' ? '☀︎ Light theme' : '☾ Dark theme';
       document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#16181d' : '#ffffff';
     }
     applyTheme(document.documentElement.dataset.theme || 'dark');
