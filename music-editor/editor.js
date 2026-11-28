@@ -156,17 +156,24 @@
     highlightSelection();
   }
 
-  function renderZoom() {
+  // Render the selected bar of the selected voice, big. `sc`/`sl` let a
+  // drag show its draft without touching history.
+  function renderZoom(sc = score, sl = sel) {
     if (!tkZoom) {
       tkZoom = new verovio.toolkit();
       tkZoom.setOptions({
         scale: 100, svgViewBox: true, adjustPageWidth: true, adjustPageHeight: true,
         breaks: 'none', header: 'none', footer: 'none',
-        pageMarginLeft: 30, pageMarginRight: 30, pageMarginTop: 10, pageMarginBottom: 10,
+        // tighter spacing = larger notes when the bar is fitted to the width
+        spacingLinear: 0.12, spacingNonLinear: 0.45,
+        pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10,
       });
     }
-    tkZoom.loadData(M.toMEI(score, { measures: [sel.m], staves: [sel.s], idPrefix: 'z' }));
-    zoomEl.innerHTML = tkZoom.renderToSVG(1);
+    tkZoom.loadData(M.toMEI(sc, { measures: [sl.m], staves: [sl.s], idPrefix: 'z' }));
+    zoomEl.querySelector(':scope > svg')?.remove();
+    zoomEl.insertAdjacentHTML('afterbegin', tkZoom.renderToSVG(1));
+    const id = M.get(sc, sl).id;
+    document.getElementById('z' + id)?.classList.add('selected');
   }
 
   function renderPanel() {
@@ -180,7 +187,9 @@
     $('ed-dot').classList.toggle('on', !!ev.dots);
     $('ed-rest').textContent = ev.rest ? 'Note' : 'Rest';
     for (const [id, a] of [['ed-flat', -1], ['ed-nat', 0], ['ed-sharp', 1]]) {
-      $(id).classList.toggle('on', !ev.rest && ev.alter === a);
+      // light ♮ only for a real (written) natural, not for plain in-key notes
+      const on = !ev.rest && ev.alter === a && (a !== 0 || M.keyAlter(ev.step, score.key) !== 0);
+      $(id).classList.toggle('on', on);
       $(id).disabled = ev.rest;
     }
     renderKeyboard(ev);
@@ -341,6 +350,124 @@
     });
   }
 
+  // ---------------- Drag gestures in the zoomed bar ----------------
+  // Touch a note and:
+  //   drag up/down     -> pitch, one staff step at a time (sound on each step)
+  //   drag left/right  -> move the note earlier/later in the bar
+  // Swipe on empty space left/right -> next/previous bar. A tap selects.
+  // The first 10 px of movement decide the direction; the whole drag is
+  // one undo step.
+  const NOTE_REACH = 44;     // px: how far from a note a touch still grabs it
+  const H_STEP = 48;         // px of horizontal drag per position
+  let drag = null;
+
+  function staffStepPx() {
+    const staff = zoomEl.querySelector('g.staff');
+    const ys = staff ? [...staff.children].filter(c => c.tagName === 'path')
+      .map(p => p.getBoundingClientRect()).filter(r => r.height < 4 && r.width > 40)
+      .map(r => r.top).sort((a, b) => a - b) : [];
+    const gap = ys.length >= 5 ? (ys[ys.length - 1] - ys[0]) / (ys.length - 1) : 16;
+    return Math.max(gap / 2, 9);     // half a line gap = one step; not too twitchy
+  }
+
+  function zoomHit(x, y) {
+    let best = null;
+    zoomEl.querySelectorAll('g.note, g.rest').forEach(el => {
+      const pos = idIndex.get(el.id.slice(1));
+      if (!pos) return;
+      const r = el.getBoundingClientRect();
+      const hd = Math.abs(x - (r.left + r.width / 2));
+      const vd = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+      if (!best || hd < best.hd) best = { pos, hd, vd };
+    });
+    return best;
+  }
+
+  function badge(text) {
+    const b = $('zoom-badge');
+    b.hidden = !text;
+    if (text) b.textContent = text;
+  }
+
+  const ACC_TXT = { '-1': '♭', 0: '', 1: '♯' };
+  const evName = ev => ev.rest ? 'Rest' : ev.step + (ACC_TXT[ev.alter] || '') + ev.oct;
+
+  function wireZoomGestures() {
+    zoomEl.addEventListener('pointerdown', e => {
+      if (!sel || drag) return;
+      const hit = zoomHit(e.clientX, e.clientY);
+      const onNote = !!(hit && hit.hd <= NOTE_REACH && hit.vd <= 30);
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, axis: null, onNote,
+        base: null, draft: null, draftSel: null, last: 0 };
+      if (onNote) {
+        if (hit.pos.m !== sel.m || hit.pos.i !== sel.i || hit.pos.s !== sel.s) setSel(hit.pos, { scroll: false });
+        drag.base = { score, sel };
+      }
+      try { zoomEl.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+
+    zoomEl.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.axis) {
+        if (Math.hypot(dx, dy) < 10) return;
+        drag.axis = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
+        if (drag.onNote && drag.axis === 'v') drag.stepPx = staffStepPx();
+        if (drag.onNote) zoomEl.classList.add('dragging');
+      }
+      if (!drag.onNote) return;
+      const { score: bs, sel: bsel } = drag.base;
+      if (drag.axis === 'v') {
+        const steps = Math.round(-dy / drag.stepPx);
+        if (steps === drag.last && drag.draft) return;
+        drag.last = steps;
+        const r = M.shiftPitch(bs, bsel, steps);
+        drag.draft = r.score; drag.draftSel = bsel;
+        renderZoom(r.score, bsel);
+        const ev = M.get(r.score, bsel);
+        badge(evName(ev));
+        previewNote(M.midiOf(ev));
+      } else {
+        const len = bs.measures[bsel.m].staves[bsel.s].length;
+        let moves = Math.trunc(dx / H_STEP);
+        moves = Math.max(-bsel.i, Math.min(len - 1 - bsel.i, moves));
+        if (moves === drag.last && drag.draft) return;
+        drag.last = moves;
+        let r = { score: bs, sel: bsel };
+        for (let k = 0; k < Math.abs(moves); k++) r = M.swapEvent(r.score, r.sel, Math.sign(moves));
+        drag.draft = r.score; drag.draftSel = r.sel;
+        renderZoom(r.score, r.sel);
+        badge(moves ? (moves > 0 ? `→ ${moves}` : `← ${-moves}`) : '');
+      }
+    });
+
+    const end = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null;
+      zoomEl.classList.remove('dragging');
+      badge('');
+      const dx = e.clientX - d.x0;
+      if (e.type === 'pointercancel') { renderZoom(); return; }
+      if (!d.axis) {                         // a tap
+        if (d.onNote) preview();
+        return;
+      }
+      if (!d.onNote) {                       // swipe on empty space: change bar
+        if (d.axis === 'h' && Math.abs(dx) > 40) {
+          const m = sel.m + (dx < 0 ? 1 : -1);
+          if (m >= 0 && m < score.measures.length) setSel({ m, s: sel.s, i: 0 });
+        }
+        return;
+      }
+      const changed = d.draft && (d.axis === 'v' ? d.last !== 0 || M.get(d.base.score, d.base.sel).rest : d.last !== 0);
+      if (changed) commit({ score: d.draft, sel: d.draftSel });
+      else renderZoom();
+    };
+    zoomEl.addEventListener('pointerup', end);
+    zoomEl.addEventListener('pointercancel', end);
+  }
+
   // ---------------- Wiring ----------------
   function on(id, fn) { $(id).addEventListener('click', fn); }
 
@@ -357,11 +484,7 @@
       const pos = hitTest($('score'), e.clientX, e.clientY);
       if (pos) setSel(pos, { scroll: false });
     });
-    // Tap in the zoomed bar.
-    zoomEl.addEventListener('click', e => {
-      const pos = hitTest(zoomEl, e.clientX, e.clientY, 'z');
-      if (pos) { setSel(pos); preview(); }
-    });
+    wireZoomGestures();
 
     on('ed-close', closePanel);
     on('ed-prev', () => sel && setSel(M.step(score, sel, -1)));
@@ -403,6 +526,18 @@
       commit({ score: M.sampleScore(), sel: sel ? { m: 0, s: 0, i: 0 } : null });
       toast('Sample restored — ↶ brings your version back');
     });
+
+    const showPiano = v => {
+      $('kbd-row').hidden = !v;
+      $('ed-piano').classList.toggle('on', v);
+      $('ed-piano').setAttribute('aria-expanded', v);
+      try { localStorage.setItem('music-editor-piano', v ? '1' : '0'); } catch (e) {}
+      if (!panel.hidden) document.body.style.paddingBottom = panel.offsetHeight + 'px';
+    };
+    let pianoPref = false;
+    try { pianoPref = localStorage.getItem('music-editor-piano') === '1'; } catch (e) {}
+    showPiano(pianoPref);
+    on('ed-piano', () => showPiano($('kbd-row').hidden));
 
     on('ed-more', () => {
       const row = $('ed-more-row');

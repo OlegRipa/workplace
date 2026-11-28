@@ -131,15 +131,24 @@
     #ed-voices::-webkit-scrollbar { display: none; }
     #ed-voices button { flex: none; padding: 0 14px !important; height: 44px !important; font-size: 1rem !important; white-space: nowrap; }
     #ed-voices button.muted-voice { text-decoration: line-through; opacity: 0.6; }
-    #ed-close { width: 48px; height: 44px !important; }
-    .zoom-row { display: grid; grid-template-columns: 52px 1fr 52px; gap: 6px; align-items: stretch; }
-    .zoom-row > button { height: auto !important; font-size: 1.4rem !important; }
+    .ed-top .icon-btn { width: 46px; height: 44px !important; flex: none; }
     #zoom {
-      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-      min-height: 110px; display: flex; align-items: center; justify-content: center;
-      overflow: hidden; touch-action: manipulation;
+      position: relative;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      min-height: 170px; display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+      touch-action: none;             /* drags move notes, not the page */
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     }
-    #zoom svg { width: 100%; height: auto; max-height: 170px; display: block; color: var(--ink); fill: var(--ink); }
+    #zoom > svg { width: 100%; height: auto; max-height: 46vh; display: block; color: var(--ink); fill: var(--ink); }
+    #zoom.dragging g.note.selected { filter: drop-shadow(0 0 6px var(--select)); }
+    #zoom-badge {
+      position: absolute; top: 8px; right: 8px; pointer-events: none;
+      background: var(--select); color: #fff; font-weight: 600; font-size: 1.1rem;
+      padding: 4px 10px; border-radius: 6px;
+    }
+    #zoom-badge[hidden] { display: none; }
+    #kbd-row[hidden] { display: none; }
     .kbd-row { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; }
     .kbd-row > div { display: flex; flex-direction: column; gap: 4px; }
     .kbd-row > div > button { flex: 1; height: auto !important; }
@@ -220,14 +229,12 @@
   <div id="editor" hidden>
     <div class="ed-top">
       <div id="ed-voices" role="tablist" aria-label="Voice"></div>
+      <button id="ed-prev" class="icon-btn" aria-label="Previous note">◀</button>
+      <button id="ed-next" class="icon-btn" aria-label="Next note">▶</button>
       <button id="ed-close" class="icon-btn" aria-label="Close editor">✕</button>
     </div>
-    <div class="zoom-row">
-      <button id="ed-prev" aria-label="Previous note">◀</button>
-      <div id="zoom"></div>
-      <button id="ed-next" aria-label="Next note">▶</button>
-    </div>
-    <div class="kbd-row">
+    <div id="zoom"><span id="zoom-badge" hidden></span></div>
+    <div class="kbd-row" id="kbd-row" hidden>
       <div><button id="oct-down" aria-label="Octave down">−</button></div>
       <div id="kbd"></div>
       <div><button id="oct-up" aria-label="Octave up">+</button><span id="ed-oct">C4</span></div>
@@ -240,11 +247,12 @@
       <button data-dur="16" aria-label="Sixteenth note"><svg viewBox="0 0 22 30"><ellipse cx="7" cy="23" rx="6" ry="4.5" transform="rotate(-20 7 23)"/><line x1="12.6" y1="22" x2="12.6" y2="2" stroke-width="2"/><path d="M12.6 2 q1 6 8 10 M12.6 8 q1 6 8 10" fill="none" stroke-width="2.2"/></svg></button>
       <button id="ed-dot" aria-label="Dotted">•</button>
     </div>
-    <div class="grid5">
+    <div class="grid6">
       <button id="ed-flat" aria-label="Flat">♭</button>
       <button id="ed-nat" aria-label="Natural">♮</button>
       <button id="ed-sharp" aria-label="Sharp">♯</button>
       <button id="ed-rest">Rest</button>
+      <button id="ed-piano" aria-label="Show piano keyboard" aria-expanded="false">🎹</button>
       <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
     </div>
     <div id="ed-more-row" class="grid5" hidden>
@@ -262,7 +270,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v12 · voices</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v13 · drag</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->

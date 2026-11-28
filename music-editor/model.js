@@ -359,6 +359,34 @@
     return setPitch(score, sel, st, oct, keyAlter(st, score.key));
   }
 
+  // Move a note `steps` staff positions from where it is now (used while
+  // dragging). A rest becomes a note at the default pitch first.
+  function shiftPitch(score, sel, steps) {
+    const ev = get(score, sel);
+    const p = ev.rest ? defaultPitch(score, sel) : ev;
+    if (!ev.rest && !steps) return { score, sel };
+    let idx = STEPS.indexOf(p.step) + steps;
+    let oct = p.oct + Math.floor(idx / 7);
+    idx = ((idx % 7) + 7) % 7;
+    if (oct < 0) { oct = 0; idx = 0; }
+    if (oct > 8) { oct = 8; idx = 0; }
+    const st = STEPS[idx];
+    // Keep a written accidental only when the note didn't move.
+    const alter = steps ? keyAlter(st, score.key) : p.alter;
+    return setPitch(score, sel, st, oct, alter);
+  }
+
+  // Swap an event with its neighbour in the bar (dir -1 earlier, +1 later).
+  function swapEvent(score, sel, dir) {
+    const evs = score.measures[sel.m].staves[sel.s];
+    const j = sel.i + dir;
+    if (j < 0 || j >= evs.length) return { score, sel };
+    const sc = clone(score);
+    const list = sc.measures[sel.m].staves[sel.s];
+    const t = list[sel.i]; list[sel.i] = list[j]; list[j] = t;
+    return { score: sc, sel: { ...sel, i: j } };
+  }
+
   function setAccidental(score, sel, alter) {
     const ev = get(score, sel);
     if (ev.rest) return { error: 'Choose a note first (this is a rest)' };
@@ -424,6 +452,7 @@
     sampleScore, emptyMeasure, toMEI, indexIds, get, clampSel, step, switchStaff,
     setPitch, setMidi, toNote, toRest, nudge, setAccidental, setDuration,
     addMeasureAfter, deleteMeasure, isValid, clone,
+    shiftPitch, swapEvent,
     addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
