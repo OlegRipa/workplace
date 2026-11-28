@@ -26,6 +26,10 @@
       --faint: #6b7280;
       --ink: #e6e8ec;        /* notation */
       --accent: #ff5f52;     /* marker + playing notes */
+      --select: #4ea1ff;     /* selected note */
+      --select-bg: rgba(78, 161, 255, 0.18);
+      --key-white: #e9ebef;
+      --key-black: #0d0e11;
     }
     :root[data-theme="light"] {
       color-scheme: light;
@@ -38,6 +42,10 @@
       --faint: #999999;
       --ink: #111111;
       --accent: #d93025;
+      --select: #1a66d9;
+      --select-bg: rgba(26, 102, 217, 0.12);
+      --key-white: #ffffff;
+      --key-black: #22252b;
     }
     body {
       margin: 0;
@@ -47,17 +55,18 @@
     }
     header {
       display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      padding: 12px 16px;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 16px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 10;
     }
-    header h1 { font-size: 1.2rem; margin: 0 12px 0 0; }
+    header .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    header h1 { font-size: 1.2rem; margin: 0 auto 0 0; }
+    .icon-btn { min-width: 48px; padding: 8px 10px; font-size: 1.15rem; line-height: 1; }
     header a { color: var(--muted); font-size: 0.9rem; }
     button {
       font: inherit;
@@ -72,7 +81,7 @@
     @media (hover: hover) { button:hover:not(:disabled) { background: var(--surface-hover); } }
     button:active:not(:disabled) { background: var(--surface-hover); }
     button:disabled { opacity: 0.5; cursor: default; }
-    #btn-theme { min-width: 0; padding: 8px 12px; margin-left: auto; }
+    #btn-theme { min-width: 0; padding: 8px 12px; }
     #status { color: var(--muted); font-size: 0.9rem; }
     #version { color: var(--faint); font-size: 0.8rem; }
     main { padding: 16px; }
@@ -99,18 +108,77 @@
       will-change: transform;
       transform-origin: 0 0;
     }
+    #score-wrap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    g.note.selected, g.note.selected *, g.rest.selected, g.rest.selected * { fill: var(--select); stroke: var(--select); }
     #score g.note.playing, #score g.note.playing * { fill: var(--accent); stroke: var(--accent); }
+
+    /* ---------- Edit panel (big touch targets) ---------- */
+    #editor {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
+      padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+      max-height: 72vh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    #editor[hidden] { display: none; }
+    #editor button { min-width: 0; padding: 0; height: 48px; font-size: 1.1rem; }
+    #editor button.on { background: var(--select-bg); border-color: var(--select); color: var(--select); }
+    .ed-top { display: flex; align-items: center; gap: 8px; }
+    #ed-label { font-weight: 600; margin-right: auto; }
+    #ed-staff { display: flex; }
+    #ed-staff button { width: 76px; border-radius: 0; }
+    #ed-staff button:first-child { border-radius: 6px 0 0 6px; }
+    #ed-staff button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+    #ed-close { width: 76px; }
+    .zoom-row { display: grid; grid-template-columns: 52px 1fr 52px; gap: 6px; align-items: stretch; }
+    .zoom-row > button { height: auto !important; font-size: 1.4rem !important; }
+    #zoom {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+      min-height: 110px; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; touch-action: manipulation;
+    }
+    #zoom svg { width: 100%; height: auto; max-height: 170px; display: block; color: var(--ink); fill: var(--ink); }
+    .kbd-row { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; }
+    .kbd-row > div { display: flex; flex-direction: column; gap: 4px; }
+    .kbd-row > div > button { flex: 1; height: auto !important; }
+    #ed-oct { font-size: 0.75rem; color: var(--muted); text-align: center; }
+    #kbd { position: relative; height: 96px; touch-action: manipulation; }
+    #kbd .key { position: absolute; top: 0; border-radius: 0 0 6px 6px; height: 100% !important; }
+    #kbd .key.white {
+      background: var(--key-white); color: #555; border: 1px solid var(--border);
+      display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px !important; font-size: 0.85rem !important;
+    }
+    #kbd .key.black { background: var(--key-black); border: 1px solid #000; height: 58% !important; z-index: 1; }
+    #kbd .key.on { background: var(--select) !important; color: #fff; border-color: var(--select); }
+    .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    #ed-durs svg { width: 22px; height: 30px; fill: currentColor; stroke: currentColor; }
+    #ed-reset { height: 36px !important; font-size: 0.85rem !important; color: var(--muted); background: transparent; border-style: dashed; }
+    #toast {
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px;
+      background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 30;
+      font-size: 0.95rem; max-width: 90vw; text-align: center;
+    }
+    #toast[hidden] { display: none; }
   </style>
 </head>
 <body>
   <header>
-    <h1>Music Editor</h1>
-    <button id="btn-playstop" disabled>Play</button>
-    <button id="btn-playpause" disabled>Play</button>
-    <span id="status">Loading score engine…</span>
-    <span id="version">v10 · piano</span>
-    <a href="../">← Home</a>
-    <button id="btn-theme" type="button" aria-label="Switch theme"></button>
+    <div class="row">
+      <h1>Music Editor</h1>
+      <button id="btn-undo" class="icon-btn" aria-label="Undo" title="Undo" disabled>↶</button>
+      <button id="btn-redo" class="icon-btn" aria-label="Redo" title="Redo" disabled>↷</button>
+      <button id="btn-theme" type="button" aria-label="Switch theme"></button>
+    </div>
+    <div class="row">
+      <button id="btn-playstop" disabled>Play</button>
+      <button id="btn-playpause" disabled>Play</button>
+      <span id="status">Loading score engine…</span>
+      <span id="version">v11 · editor</span>
+      <a href="../">← Home</a>
+    </div>
   </header>
   <main>
     <div id="score-wrap">
@@ -119,20 +187,50 @@
     </div>
   </main>
 
-  <script>
-    // Sample music (Beethoven, "Ode to Joy" — public domain), in ABC notation.
-    const SAMPLE_ABC = `X:1
-T:Ode to Joy
-C:Ludwig van Beethoven
-M:4/4
-L:1/4
-Q:1/4=120
-K:D
-|F F G A|A G F E|D D E F|F3/2 E/ E2|
-F F G A|A G F E|D D E F|E3/2 D/ D2|
-E E F D|E F/G/ F D|E F/G/ F E|D E A,2|
-F F G A|A G F E|D D E F|E3/2 D/ D2|]`;
+  <div id="editor" hidden>
+    <div class="ed-top">
+      <span id="ed-label">Bar 1</span>
+      <div id="ed-staff" role="group" aria-label="Staff">
+        <button data-staff="0">Treble</button><button data-staff="1">Bass</button>
+      </div>
+      <button id="ed-close">Done</button>
+    </div>
+    <div class="zoom-row">
+      <button id="ed-prev" aria-label="Previous note">◀</button>
+      <div id="zoom"></div>
+      <button id="ed-next" aria-label="Next note">▶</button>
+    </div>
+    <div class="kbd-row">
+      <div><button id="oct-down" aria-label="Octave down">−</button></div>
+      <div id="kbd"></div>
+      <div><button id="oct-up" aria-label="Octave up">+</button><span id="ed-oct">C4</span></div>
+    </div>
+    <div id="ed-durs" class="grid6">
+      <button data-dur="1" aria-label="Whole note"><svg viewBox="0 0 22 30"><ellipse cx="11" cy="21" rx="7" ry="5" fill="none" stroke-width="2.4"/></svg></button>
+      <button data-dur="2" aria-label="Half note"><svg viewBox="0 0 22 30"><ellipse cx="9" cy="23" rx="6" ry="4.5" fill="none" stroke-width="2.2" transform="rotate(-20 9 23)"/><line x1="14.6" y1="22" x2="14.6" y2="2" stroke-width="2"/></svg></button>
+      <button data-dur="4" aria-label="Quarter note"><svg viewBox="0 0 22 30"><ellipse cx="9" cy="23" rx="6" ry="4.5" transform="rotate(-20 9 23)"/><line x1="14.6" y1="22" x2="14.6" y2="2" stroke-width="2"/></svg></button>
+      <button data-dur="8" aria-label="Eighth note"><svg viewBox="0 0 22 30"><ellipse cx="7" cy="23" rx="6" ry="4.5" transform="rotate(-20 7 23)"/><line x1="12.6" y1="22" x2="12.6" y2="2" stroke-width="2"/><path d="M12.6 2 q1 6 8 10" fill="none" stroke-width="2.2"/></svg></button>
+      <button data-dur="16" aria-label="Sixteenth note"><svg viewBox="0 0 22 30"><ellipse cx="7" cy="23" rx="6" ry="4.5" transform="rotate(-20 7 23)"/><line x1="12.6" y1="22" x2="12.6" y2="2" stroke-width="2"/><path d="M12.6 2 q1 6 8 10 M12.6 8 q1 6 8 10" fill="none" stroke-width="2.2"/></svg></button>
+      <button id="ed-dot" aria-label="Dotted">•</button>
+    </div>
+    <div class="grid6">
+      <button id="ed-up" aria-label="Pitch up">▲</button>
+      <button id="ed-down" aria-label="Pitch down">▼</button>
+      <button id="ed-flat" aria-label="Flat">♭</button>
+      <button id="ed-nat" aria-label="Natural">♮</button>
+      <button id="ed-sharp" aria-label="Sharp">♯</button>
+      <button id="ed-rest">Rest</button>
+    </div>
+    <div class="grid3">
+      <button id="ed-addbar">+ Bar</button>
+      <button id="ed-delbar">− Bar</button>
+      <button id="ed-playhere">▶ From here</button>
+    </div>
+    <button id="ed-reset">Start over with the sample piece</button>
+  </div>
+  <div id="toast" hidden></div>
 
+  <script>
     const scoreEl = document.getElementById('score');
     const wrapEl = document.getElementById('score-wrap');
     const cursorEl = document.getElementById('cursor');
@@ -272,6 +370,31 @@ F F G A|A G F E|D D E F|E3/2 D/ D2|]`;
       computeOnsetPositions();
       lastSystem = null;
       buildMarkerAnimation();
+      if (window.onScoreRendered) window.onScoreRendered();
+    }
+
+    // Load a score (from the editor's model) for display and playback.
+    function showScore(score) {
+      if (state !== 'stopped') stop();
+      tk.loadData(ScoreModel.toMEI(score));
+      buildTiming();
+      render();
+      loadSamplesForScore().catch(err => console.error(err));
+    }
+
+    function playFrom(seconds) {
+      stop();
+      offset = Math.max(0, Math.min(seconds, totalDuration - 0.01));
+      play();
+    }
+
+    // Short piano preview when a note is entered or changed.
+    function previewNote(midi) {
+      unlockAudio();
+      loadSample(sampleFor(midi)).then(() => {
+        if (!audioCtx || !masterGain) return;
+        scheduleNote(midi, audioCtx.currentTime + 0.005, 0.45);
+      }).catch(() => {});
     }
 
     function buildTiming() {
@@ -279,6 +402,7 @@ F F G A|A G F E|D D E F|E3/2 D/ D2|]`;
       const starts = {};
       notes = [];
       onsets = [];
+      totalDuration = 0;
       for (const e of timemap) {
         const t = e.tstamp / 1000;
         if (e.on && e.on.length) {
@@ -673,7 +797,7 @@ F F G A|A G F E|D D E F|E3/2 D/ D2|]`;
     function updateButtons() {
       btnPlayStop.textContent = state === 'playing' ? 'Stop' : 'Play';
       btnPlayPause.textContent = state === 'playing' ? 'Pause' : (state === 'paused' ? 'Resume' : 'Play');
-      statusEl.textContent = state === 'playing' ? 'Playing' : (state === 'paused' ? 'Paused' : 'Ready');
+      statusEl.textContent = state === 'playing' ? 'Playing' : (state === 'paused' ? 'Paused' : 'Tap the music to edit');
     }
 
     // Button 1: Play / Stop (stop returns to the beginning)
@@ -715,12 +839,10 @@ F F G A|A G F E|D D E F|E3/2 D/ D2|]`;
     // ---------- Init ----------
     function init() {
       tk = new verovio.toolkit();
-      tk.setOptions({ inputFrom: 'abc' });
-      tk.loadData(SAMPLE_ABC);
-      render();
+      const score = Editor.init();
+      tk.loadData(ScoreModel.toMEI(score));
       buildTiming();
-      computeOnsetPositions();
-      buildMarkerAnimation();
+      render();
       statusEl.textContent = 'Loading piano…';
       loadSamplesForScore().then(() => {
         btnPlayStop.disabled = false;
@@ -732,6 +854,8 @@ F F G A|A G F E|D D E F|E3/2 D/ D2|]`;
       });
     }
   </script>
+  <script src="model.js"></script>
+  <script src="editor.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;
