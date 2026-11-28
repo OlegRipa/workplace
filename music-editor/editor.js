@@ -164,9 +164,7 @@
       tkZoom.setOptions({
         scale: 100, svgViewBox: true, adjustPageWidth: true, adjustPageHeight: true,
         breaks: 'none', header: 'none', footer: 'none',
-        // tighter spacing = larger notes when the bar is fitted to the width
-        spacingLinear: 0.12, spacingNonLinear: 0.45,
-        pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10,
+        pageMarginLeft: 30, pageMarginRight: 30, pageMarginTop: 10, pageMarginBottom: 10,
       });
     }
     tkZoom.loadData(M.toMEI(sc, { measures: [sl.m], staves: [sl.s], idPrefix: 'z' }));
