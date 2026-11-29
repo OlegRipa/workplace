@@ -123,7 +123,7 @@
     const only = opts.measures;
     const fifths = score.key;
     const keySig = fifths === 0 ? '0' : Math.abs(fifths) + (fifths > 0 ? 's' : 'f');
-    const showMeter = !only || only[0] === 0;
+    const showMeter = !opts.noMeter && (!only || only[0] === 0);
     let out = '<?xml version="1.0" encoding="UTF-8"?>\n' +
       '<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">' +
       '<meiHead><fileDesc><titleStmt>';
@@ -437,6 +437,127 @@
     return { score: sc, sel: clampSel(sc, { m: sel.m, s: sel.s, i: 0 }) };
   }
 
+  // ---------------- Copy / motifs ----------------
+  function duplicateMeasure(score, sel) {
+    const sc = clone(score);
+    const copy = clone(sc.measures[sel.m]);
+    copy.staves.forEach(evs => evs.forEach(e => { e.id = newId(); }));
+    sc.measures.splice(sel.m + 1, 0, copy);
+    return { score: sc, sel: { ...sel, m: sel.m + 1 } };
+  }
+
+  // All events of one voice on an absolute timeline (ticks from the start).
+  function absEvents(score, s) {
+    const cap = measureTicks(score);
+    const out = [];
+    score.measures.forEach((m, mi) => {
+      let t = mi * cap;
+      m.staves[s].forEach((ev, i) => {
+        const len = ticks(ev);
+        out.push({ m: mi, i, start: t, end: t + len, ev });
+        t += len;
+      });
+    });
+    return out;
+  }
+
+  const stripEv = ev => ev.rest
+    ? { rest: true, dur: ev.dur, dots: ev.dots }
+    : { rest: false, dur: ev.dur, dots: ev.dots, step: ev.step, oct: ev.oct, alter: ev.alter };
+
+  // Picked event ids -> a motif. For each voice with picked events, the
+  // motif keeps everything from its first to its last picked event (so the
+  // rhythm, including rests in between, is preserved), and remembers where
+  // that voice starts relative to the earliest voice.
+  function extractMotif(score, ids) {
+    const byVoice = [];
+    score.staves.forEach((v, s) => {
+      const picked = absEvents(score, s).filter(e => ids.has(e.ev.id));
+      if (picked.length) byVoice.push({ s, picked });
+    });
+    if (!byVoice.length) return { error: 'Nothing selected' };
+    const t0 = Math.min(...byVoice.map(v => v.picked[0].start));
+    const top = byVoice[0].s;
+    const voices = byVoice.map(({ s, picked }) => {
+      const a = picked[0].start, b = picked[picked.length - 1].end;
+      const events = absEvents(score, s).filter(e => e.start >= a && e.end <= b).map(e => stripEv(e.ev));
+      return { rel: s - top, offset: a - t0, clef: score.staves[s].clef, name: score.staves[s].name, events };
+    });
+    const length = Math.max(...voices.map(v => v.offset + v.events.reduce((x, e) => x + ticks(e), 0)));
+    const notes = voices.reduce((n, v) => n + v.events.filter(e => !e.rest).length, 0);
+    return { motif: { key: score.key, meter: { ...score.meter }, voices, length, notes } };
+  }
+
+  // Overwrite part of one bar: `items` = [{ pos, ev }] contiguous from
+  // items[0].pos. What was there before becomes the new events; notes
+  // that were only partly covered leave rests behind.
+  function replaceRange(evs, items) {
+    const from = items[0].pos;
+    const lastIt = items[items.length - 1];
+    const to = lastIt.pos + ticks(lastIt.ev);
+    const before = [], after = [];
+    let pos = 0;
+    for (const ev of evs) {
+      const s = pos, e = pos + ticks(ev);
+      pos = e;
+      if (e <= from) before.push(ev);
+      else if (s < from) { before.push(...restsFor(from - s)); if (e > to) after.push(...restsFor(e - to)); }
+      else if (s >= to) after.push(ev);
+      else if (e > to) after.push(...restsFor(e - to));
+    }
+    return [...before, ...items.map(it => it.ev), ...after];
+  }
+
+  // Paste a motif with its top voice at the selected event.
+  function pasteMotif(score, sel, motif) {
+    const maxRel = Math.max(...motif.voices.map(v => v.rel));
+    if (sel.s + maxRel >= score.staves.length) {
+      return { error: `This motif needs ${maxRel + 1} voices from here down` };
+    }
+    const cap = measureTicks(score);
+    const sc = clone(score);
+    const T = absEvents(sc, sel.s).find(e => e.m === sel.m && e.i === sel.i).start;
+    while (sc.measures.length * cap < T + motif.length) sc.measures.push(emptyMeasure(sc));
+    for (const v of motif.voices) {
+      const s = sel.s + v.rel;
+      let t = T + v.offset;
+      const perBar = new Map();
+      for (const e of v.events) {
+        const len = ticks(e);
+        const m = Math.floor(t / cap), pos = t - m * cap;
+        if (pos + len > cap) return { error: "Here a note would cross a bar line — try pasting on a beat that lines up" };
+        if (!perBar.has(m)) perBar.set(m, []);
+        perBar.get(m).push({ pos, ev: { ...clone(e), id: newId() } });
+        t += len;
+      }
+      for (const [m, items] of perBar) sc.measures[m].staves[s] = replaceRange(sc.measures[m].staves[s], items);
+    }
+    // select the first pasted event of the target voice
+    const first = absEvents(sc, sel.s).find(e => e.start >= T);
+    return { score: sc, sel: first ? { m: first.m, s: sel.s, i: first.i } : sel };
+  }
+
+  // Turn picked events into rests.
+  function clearEvents(score, ids) {
+    const sc = clone(score);
+    sc.measures.forEach(m => m.staves.forEach(evs => evs.forEach(ev => {
+      if (ids.has(ev.id) && !ev.rest) { ev.rest = true; delete ev.step; delete ev.oct; delete ev.alter; }
+    })));
+    return { score: sc };
+  }
+
+  // A small stand-alone score for previewing a motif.
+  function motifPreviewScore(motif) {
+    return {
+      title: '', composer: '', tempo: 120, key: motif.key, meter: motif.meter,
+      staves: motif.voices.map(v => ({ name: v.name, clef: v.clef, line: v.clef === 'F' ? 4 : 2, muted: false })),
+      measures: [{ staves: motif.voices.map(v => {
+        const used = v.offset + v.events.reduce((x, e) => x + ticks(e), 0);
+        return [...restsFor(v.offset), ...v.events.map(e => ({ ...e, id: newId() })), ...restsFor(motif.length - used)];
+      }) }],
+    };
+  }
+
   // Sanity check used when loading saved data.
   function isValid(score) {
     try {
@@ -452,7 +573,7 @@
     sampleScore, emptyMeasure, toMEI, indexIds, get, clampSel, step, switchStaff,
     setPitch, setMidi, toNote, toRest, nudge, setAccidental, setDuration,
     addMeasureAfter, deleteMeasure, isValid, clone,
-    shiftPitch, swapEvent,
+    shiftPitch, swapEvent, duplicateMeasure, extractMotif, pasteMotif, clearEvents, motifPreviewScore,
     addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

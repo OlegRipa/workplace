@@ -98,6 +98,7 @@
   // Called by the page after every main-score render.
   window.onScoreRendered = () => {
     highlightSelection();
+    applyPicks();
     score.staves.forEach((v, s) => {
       if (!v.muted) return;
       score.measures.forEach((m, mi) => document.getElementById(`st${mi}_${s}`)?.classList.add('muted'));
@@ -293,6 +294,7 @@
   function closeSheets() {
     $('menu').hidden = true;
     $('voices').hidden = true;
+    $('bank').hidden = true;
     $('backdrop').hidden = true;
   }
 
@@ -466,6 +468,192 @@
     zoomEl.addEventListener('pointercancel', end);
   }
 
+  // ---------------- Box select ----------------
+  // In select mode, dragging on the score draws a box; every note/rest
+  // whose head is inside is picked. A tap adds/removes one note. The page
+  // scrolls automatically when dragging near the top/bottom edge.
+  let selecting = false;
+  let picked = new Set();
+  let box = null;
+
+  function enterSelect() {
+    if (sel) closePanel();
+    closeSheets();
+    selecting = true;
+    picked = new Set();
+    document.body.classList.add('selecting');
+    $('selbar').hidden = false;
+    document.body.style.paddingBottom = $('selbar').offsetHeight + 'px';
+    updateSelbar();
+  }
+  function exitSelect() {
+    selecting = false;
+    picked = new Set();
+    applyPicks();
+    document.body.classList.remove('selecting');
+    $('selbar').hidden = true;
+    $('sel-rect').hidden = true;
+    document.body.style.paddingBottom = '';
+  }
+  function applyPicks() {
+    document.querySelectorAll('#score .picked').forEach(el => el.classList.remove('picked'));
+    for (const id of picked) document.getElementById(id)?.classList.add('picked');
+  }
+  function updateSelbar() {
+    const n = [...picked].filter(id => { const p = idIndex.get(id); return p && !M.get(score, p).rest; }).length;
+    $('sel-info').textContent = picked.size
+      ? `${n} note${n === 1 ? '' : 's'} picked — drag again to change, tap to add/remove`
+      : 'Drag a box over the notes you want';
+    $('sel-save').disabled = $('sel-clear').disabled = !n;
+  }
+
+  function wireBoxSelect() {
+    const rectEl = $('sel-rect');
+    const toWrap = (x, y) => { const r = scoreWrap.getBoundingClientRect(); return { x: x - r.left, y: y - r.top }; };
+    let scrollTimer = null;
+
+    function updateBox() {
+      const a = box.start, b = toWrap(box.cx, box.cy);
+      const l = Math.min(a.x, b.x), t = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+      Object.assign(rectEl.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+      rectEl.hidden = false;
+      const wr = scoreWrap.getBoundingClientRect();
+      const now = new Set();
+      $('score').querySelectorAll('g.note, g.rest').forEach(el => {
+        if (!idIndex.has(el.id)) return;
+        const r = (el.querySelector('.notehead') || el).getBoundingClientRect();
+        const cx = r.left + r.width / 2 - wr.left, cy = r.top + r.height / 2 - wr.top;
+        if (cx >= l && cx <= l + w && cy >= t && cy <= t + h) now.add(el.id);
+      });
+      picked = now;
+      applyPicks();
+      updateSelbar();
+    }
+    function autoScroll() {
+      if (!box) return;
+      const topEdge = document.querySelector('header').offsetHeight + 40;
+      const bottomEdge = window.innerHeight - $('selbar').offsetHeight - 40;
+      const dy = box.cy < topEdge ? -12 : box.cy > bottomEdge ? 12 : 0;
+      if (dy) { window.scrollBy(0, dy); updateBox(); }
+      scrollTimer = requestAnimationFrame(autoScroll);
+    }
+
+    scoreWrap.addEventListener('pointerdown', e => {
+      if (!selecting) return;
+      e.preventDefault();
+      box = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, start: toWrap(e.clientX, e.clientY), moved: false, before: picked };
+      try { scoreWrap.setPointerCapture(e.pointerId); } catch (err) {}
+      scrollTimer = requestAnimationFrame(autoScroll);
+    });
+    scoreWrap.addEventListener('pointermove', e => {
+      if (!box || e.pointerId !== box.id) return;
+      box.cx = e.clientX; box.cy = e.clientY;
+      if (!box.moved && Math.hypot(e.clientX - box.x0, e.clientY - box.y0) < 8) return;
+      box.moved = true;
+      updateBox();
+    });
+    const end = e => {
+      if (!box || e.pointerId !== box.id) return;
+      cancelAnimationFrame(scrollTimer);
+      const b = box; box = null;
+      rectEl.hidden = true;
+      if (!b.moved && e.type !== 'pointercancel') {
+        // a tap toggles the nearest note
+        const pos = hitTest($('score'), e.clientX, e.clientY);
+        if (pos) {
+          const id = M.get(score, pos).id;
+          picked = new Set(b.before);
+          picked.has(id) ? picked.delete(id) : picked.add(id);
+          applyPicks();
+          updateSelbar();
+        }
+      }
+    };
+    scoreWrap.addEventListener('pointerup', end);
+    scoreWrap.addEventListener('pointercancel', end);
+
+    on('sel-done', exitSelect);
+    on('sel-save', () => {
+      const r = M.extractMotif(score, picked);
+      if (r.error) { toast(r.error); return; }
+      const bank = loadBank();
+      const n = bank.reduce((mx, b) => Math.max(mx, +(/^Motif (\d+)$/.exec(b.name) || [0, 0])[1]), 0) + 1;
+      bank.unshift({ id: 'b' + Date.now().toString(36), name: 'Motif ' + n, motif: r.motif });
+      saveBank(bank);
+      toast(`Saved to bank as "Motif ${n}"`);
+    });
+    on('sel-clear', () => {
+      const ids = picked;
+      commit(M.clearEvents(score, ids));
+      picked = ids;
+      applyPicks();
+      updateSelbar();
+    });
+  }
+
+  // ---------------- Motif bank ----------------
+  const BANK = 'music-editor-bank-v1';
+  function loadBank() {
+    try { const b = JSON.parse(localStorage.getItem(BANK)); if (Array.isArray(b)) return b; } catch (e) {}
+    return [];
+  }
+  function saveBank(b) {
+    try { localStorage.setItem(BANK, JSON.stringify(b)); } catch (e) { toast('Could not save the bank on this device'); }
+  }
+
+  let tkPrev = null;
+  function renderBank() {
+    const list = $('bank-list');
+    const bank = loadBank();
+    $('bank-hint').textContent = sel
+      ? `Paste puts the motif at the selected note (bar ${sel.m + 1}, ${score.staves[sel.s].name}).`
+      : 'Tap a note in the score first — then Paste puts the motif there.';
+    list.innerHTML = '';
+    if (!bank.length) {
+      list.innerHTML = '<div class="bank-empty">No motifs yet. Use ⬚ Select, drag a box over some notes, then “Save to bank”.</div>';
+      return;
+    }
+    if (!tkPrev) {
+      tkPrev = new verovio.toolkit();
+      tkPrev.setOptions({ scale: 100, svgViewBox: true, adjustPageWidth: true, adjustPageHeight: true,
+        breaks: 'none', header: 'none', footer: 'none',
+        pageMarginLeft: 20, pageMarginRight: 20, pageMarginTop: 10, pageMarginBottom: 10 });
+    }
+    bank.forEach((b, k) => {
+      const item = document.createElement('div');
+      item.className = 'bank-item';
+      item.innerHTML = `<div class="prev"></div>
+        <div class="row"><input type="text" maxlength="40" aria-label="Motif name">
+        <button class="paste">Paste</button><button class="del" aria-label="Delete motif">✕</button></div>`;
+      try {
+        tkPrev.loadData(M.toMEI(M.motifPreviewScore(b.motif), { measures: [0], idPrefix: 'p' + k + '_', noMeter: true }));
+        item.querySelector('.prev').innerHTML = tkPrev.renderToSVG(1);
+      } catch (e) { item.querySelector('.prev').textContent = b.motif.notes + ' notes'; }
+      const input = item.querySelector('input');
+      input.value = b.name;
+      input.addEventListener('change', () => {
+        const all = loadBank(); const it = all.find(x => x.id === b.id);
+        if (it && input.value.trim()) { it.name = input.value.trim(); saveBank(all); } else input.value = b.name;
+      });
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+      const paste = item.querySelector('.paste');
+      paste.disabled = !sel;
+      paste.addEventListener('click', () => {
+        if (!sel) return;
+        const r = M.pasteMotif(score, sel, b.motif);
+        if (r.error) { toast(r.error); return; }
+        closeSheets();
+        commit(r);
+        toast(`"${b.name}" pasted — ↶ to undo`);
+      });
+      item.querySelector('.del').addEventListener('click', () => {
+        saveBank(loadBank().filter(x => x.id !== b.id));
+        renderBank();
+      });
+      list.appendChild(item);
+    });
+  }
+
   // ---------------- Wiring ----------------
   function on(id, fn) { $(id).addEventListener('click', fn); }
 
@@ -479,6 +667,7 @@
 
     // Tap on the main score selects the nearest note/rest.
     scoreWrap.addEventListener('click', e => {
+      if (selecting) return;
       const pos = hitTest($('score'), e.clientX, e.clientY);
       if (pos) setSel(pos, { scroll: false });
     });
@@ -511,6 +700,13 @@
     on('oct-up', () => { if (sel && octaveFor(sel.s) < 7) { octave[sel.s]++; renderPanel(); } });
 
     on('ed-addbar', () => sel && commit(M.addMeasureAfter(score, sel)));
+    on('ed-dupbar', () => { if (sel) { commit(M.duplicateMeasure(score, sel)); toast(`Bar copied — the copy is bar ${sel.m + 1}`); } });
+    on('ed-select', enterSelect);
+    on('menu-select', enterSelect);
+    on('ed-bank', () => { openSheet('bank'); renderBank(); });
+    on('menu-bank', () => { closeSheets(); openSheet('bank'); renderBank(); });
+    on('bank-close', closeSheets);
+    wireBoxSelect();
     on('ed-delbar', () => sel && commit(M.deleteMeasure(score, sel)));
     on('ed-playhere', () => {
       if (!sel) return;

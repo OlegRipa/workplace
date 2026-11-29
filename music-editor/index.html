@@ -167,6 +167,43 @@
     #kbd .key.on { background: var(--select) !important; color: #fff; border-color: var(--select); }
     .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
     .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+    /* ---------- Box select ---------- */
+    body.selecting #score-wrap { touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+    #sel-rect {
+      position: absolute; z-index: 5; pointer-events: none;
+      border: 2px solid var(--select); background: var(--select-bg); border-radius: 4px;
+    }
+    #sel-rect[hidden] { display: none; }
+    g.note.picked, g.note.picked *, g.rest.picked, g.rest.picked * { color: var(--select); fill: var(--select); stroke: var(--select); }
+    #selbar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+      background: var(--surface); border-top: 1px solid var(--border);
+      box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    #selbar[hidden] { display: none; }
+    #sel-info { color: var(--muted); text-align: center; }
+    #selbar button { min-width: 0; padding: 0; height: 50px; font-size: 1rem; }
+
+    /* ---------- Motif bank ---------- */
+    .bank-hint { color: var(--muted); font-size: 0.9rem; margin: -4px 2px 2px; }
+    .bank-hint:empty { display: none; }
+    .bank-item { border: 1px solid var(--border); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .bank-item .prev { background: var(--bg); border-radius: 6px; min-height: 60px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .bank-item .prev svg { width: 100%; height: auto; max-height: 110px; color: var(--ink); fill: var(--ink); }
+    .bank-item .prev svg * { color: inherit; }
+    .bank-item .row { display: grid; grid-template-columns: 1fr 96px 48px; gap: 6px; }
+    .bank-item input {
+      font: inherit; font-size: 1rem; height: 48px; min-width: 0; padding: 0 10px;
+      color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .bank-item button { min-width: 0; padding: 0; height: 48px; font-size: 1rem; }
+    .bank-empty { color: var(--muted); text-align: center; padding: 18px 8px; }
+    #bank-list { display: flex; flex-direction: column; gap: 8px; }
     #ed-more-row[hidden] { display: none; }
     #ed-more-row button { font-size: 1rem !important; }
     g.staff.muted { opacity: 0.35; }
@@ -205,8 +242,9 @@
     #ed-reset { height: 36px !important; font-size: 0.85rem !important; color: var(--muted); background: transparent; border-style: dashed; }
     #toast {
       position: fixed; left: 50%; transform: translateX(-50%); top: 72px;
-      background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 30;
+      background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 60;
       font-size: 0.95rem; max-width: 90vw; text-align: center;
+      pointer-events: none;   /* never blocks a tap or drag underneath */
     }
     #toast[hidden] { display: none; }
   </style>
@@ -227,6 +265,7 @@
     <div id="score-wrap">
       <div id="score"></div>
       <div id="cursor"></div>
+      <div id="sel-rect" hidden></div>
     </div>
   </main>
 
@@ -259,22 +298,27 @@
       <button id="ed-piano" aria-label="Show piano keyboard" aria-expanded="false">🎹</button>
       <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
     </div>
-    <div id="ed-more-row" class="grid5" hidden>
+    <div id="ed-more-row" class="grid4" hidden>
       <button id="ed-up" aria-label="Pitch up">▲</button>
       <button id="ed-down" aria-label="Pitch down">▼</button>
+      <button id="ed-playhere" aria-label="Play from here">▶ Here</button>
+      <button id="ed-select">⬚ Select</button>
       <button id="ed-addbar">+ Bar</button>
       <button id="ed-delbar">− Bar</button>
-      <button id="ed-playhere" aria-label="Play from here">▶ Here</button>
+      <button id="ed-dupbar">⧉ Copy bar</button>
+      <button id="ed-bank">📋 Paste</button>
     </div>
   </div>
 
   <!-- Menu -->
   <div id="menu" class="sheet" hidden>
     <button id="menu-voices" class="sheet-item">Voices…</button>
+    <button id="menu-select" class="sheet-item">⬚ Select notes</button>
+    <button id="menu-bank" class="sheet-item">📋 Motif bank…</button>
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v15 · drag</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v16 · motifs</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -283,6 +327,23 @@
     <div id="voice-list"></div>
     <button id="voice-add" class="sheet-item add">+ Add voice</button>
     <div class="sheet-foot"><span class="muted-note">Changes can be undone with ↶</span><button id="voices-close" class="sheet-done">Done</button></div>
+  </div>
+  <!-- Motif bank -->
+  <div id="bank" class="sheet" hidden>
+    <div class="sheet-title">Motif bank</div>
+    <div id="bank-hint" class="bank-hint"></div>
+    <div id="bank-list"></div>
+    <div class="sheet-foot"><span>Saved on this device, for all pieces</span><button id="bank-close" class="sheet-done">Close</button></div>
+  </div>
+
+  <!-- Box-select bar -->
+  <div id="selbar" hidden>
+    <div id="sel-info">Drag a box over notes</div>
+    <div class="grid3">
+      <button id="sel-save" aria-label="Save to motif bank">📋 Save</button>
+      <button id="sel-clear">Make rests</button>
+      <button id="sel-done">Done</button>
+    </div>
   </div>
   <div id="backdrop" hidden></div>
 
