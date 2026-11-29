@@ -182,9 +182,15 @@
     .handle.on { box-shadow: 0 0 0 3px var(--select-bg), 0 0 14px var(--select); }
     .handle.dragging { transform: scale(1.12); }
     .handle[hidden] { display: none; }
-    body.no-handles .handle, body.no-handles #zoom-tips, body.no-handles #fan-hint { display: none; }
-    body.no-handles #fan { height: auto; }
-    body.no-handles #fan-tools { position: static; width: auto; grid-template-columns: repeat(6, 1fr); }
+    body.no-handles .handle, body.no-handles #zoom-tips { display: none; }
+    .thumb {
+      position: absolute; border-radius: 50%; padding: 0 !important; min-width: 0;
+      font-size: 1.25rem !important; font-weight: 600; touch-action: manipulation;
+      background: var(--select-bg); border: 2px solid var(--select); color: var(--select);
+    }
+    #ed-playbar { background: var(--surface); }
+    .thumb { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+    .thumb small { font-size: 0.62rem; font-weight: 700; margin-top: 1px; }
     #ed-handles.on { background: var(--select-bg); }
     .kbd-row { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; }
     .kbd-row > div { display: flex; flex-direction: column; gap: 4px; }
@@ -341,11 +347,14 @@
         <button id="ed-flat" aria-label="Flat">♭</button>
         <button id="ed-sharp" aria-label="Sharp">♯</button>
         <button id="ed-nat" aria-label="Natural">♮</button>
-        <button id="ed-rest">Rest</button>
+        <button id="ed-del" aria-label="Delete note">🗑</button>
         <button id="ed-piano" aria-label="Show piano keyboard" aria-expanded="false">🎹</button>
         <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
       </div>
       <div id="fan-hint">swipe here to scroll notes</div>
+      <button id="ed-add" class="thumb" aria-label="Add a note after this one">＋<small>note</small></button>
+      <button id="ed-chord" class="thumb" aria-label="Add a chord note (a third above)">＋<small>chord</small></button>
+      <button id="ed-playbar" class="thumb" aria-label="Play this bar of this voice">▶<small>bar</small></button>
     </div>
   </div>
 
@@ -357,7 +366,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v17 · handles</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v18 · free notes</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -410,6 +419,8 @@
     let ctxStartTime = 0;      // audioCtx.currentTime corresponding to `offset`
     let activeNodes = [];
     let rafId = null;
+    let sectionEnd = Infinity;   // playSection: stop here (seconds)
+    let sectionFilter = null;    // playSection: only notes for which this returns true
 
     let masterGain = null;
 
@@ -538,6 +549,16 @@
       buildTiming();
       render();
       loadSamplesForScore().catch(err => console.error(err));
+    }
+
+    // Play only [t0, t1) and only notes accepted by `filter` (e.g. the
+    // zoomed bar of one voice). The marker shows on the main score.
+    function playSection(t0, t1, filter) {
+      stop();
+      offset = Math.max(0, t0);
+      sectionEnd = t1;
+      sectionFilter = filter;
+      play();
     }
 
     function playFrom(seconds) {
@@ -830,7 +851,7 @@
         }
       }
       const t = visualPosition(now);
-      if (t >= totalDuration + 0.15) { stop(); return; }
+      if (t >= Math.min(totalDuration + 0.15, sectionEnd)) { stop(); return; }
       // A new animation starts one frame late; keep it on the clock.
       if (markerAnim && markerAnim.currentTime !== null &&
           Math.abs(markerAnim.currentTime - t * 1000) > 2) {
@@ -907,9 +928,11 @@
       for (const n of notes) {
         if (n.end <= offset) continue;
         if (window.isMutedNote && isMutedNote(n.id)) continue;   // muted voice
+        if (sectionFilter && !sectionFilter(n.id)) continue;      // playing one section
+        if (n.start >= sectionEnd) continue;
         const start = Math.max(n.start, offset);
         // Resuming in the middle of a note: start the sample part-way through.
-        scheduleNote(n.pitch, ctxStartTime + (start - offset), n.end - start, start - n.start);
+        scheduleNote(n.pitch, ctxStartTime + (start - offset), Math.min(n.end, sectionEnd) - start, start - n.start);
       }
     }
 
@@ -945,6 +968,8 @@
     }
 
     function stop() {
+      sectionEnd = Infinity;
+      sectionFilter = null;
       stopAllNodes();
       cancelAnimationFrame(rafId);
       state = 'stopped';

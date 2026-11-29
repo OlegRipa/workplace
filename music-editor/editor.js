@@ -1,7 +1,9 @@
 // Touch-friendly editor: tap the score to select, edit in a zoomed panel
 // with big controls, unlimited undo/redo, and auto-save on this device.
-// Relies on the page's globals: verovio, showScore, playFrom, previewNote,
-// stop, state.
+// Notes are independent (see model.js): they can be moved freely in pitch
+// and time, stacked into chords, and pulled out of chords again.
+// Relies on the page's globals: verovio, showScore, playFrom, playSection,
+// previewNote, stop, state.
 (function () {
   'use strict';
   const M = window.ScoreModel;
@@ -9,8 +11,8 @@
   const $ = id => document.getElementById(id);
 
   let score = null;
-  let sel = null;            // { m, s, i } or null
-  let idIndex = new Map();   // event id -> { m, s, i }
+  let sel = null;            // { m, s, i } (i = -1: empty spot at tick t) or null
+  let idIndex = new Map();   // note id -> { m, s, i }
   let past = [], future = [];
   let tkZoom = null;
   const octave = [];         // keyboard octave per voice
@@ -18,6 +20,10 @@
   const panel = $('editor');
   const zoomEl = $('zoom');
   const scoreWrap = $('score-wrap');
+
+  const ACC_TXT = { '-1': '♭', 0: '', 1: '♯' };
+  const noteName = n => n ? n.step + (ACC_TXT[n.alter] || '') + n.oct : '—';
+  const cur = () => M.get(score, sel);      // selected note or undefined
 
   // ---------------- Storage ----------------
   function loadSaved() {
@@ -35,7 +41,7 @@
   function commit(result) {
     if (!result) return;
     if (result.error) { toast(result.error); return; }
-    if (result.score === score) { setSel(result.sel); return; }
+    if (result.score === score) { if (result.sel) setSel(result.sel); return; }
     past.push({ score, sel });
     if (past.length > 500) past.shift();
     future = [];
@@ -74,11 +80,8 @@
   // ---------------- Selection ----------------
   function setSel(s, opts = {}) {
     sel = M.clampSel(score, s);
-    const ev = M.get(score, sel);
-    if (!ev.rest) {
-      // keep the keyboard on the selected note's octave
-      octave[sel.s] = ev.oct;
-    }
+    const n = cur();
+    if (n) octave[sel.s] = n.oct;          // keyboard follows the selected note
     openPanel();
     renderPanel();
     highlightSelection();
@@ -89,9 +92,9 @@
   function highlightSelection() {
     selectedEls.forEach(el => el.classList.remove('selected'));
     selectedEls = [];
-    if (!sel) return;
-    const id = M.get(score, sel).id;
-    for (const el of [document.getElementById(id), document.getElementById('z' + id)]) {
+    const n = sel && cur();
+    if (!n) return;
+    for (const el of [document.getElementById(n.id), document.getElementById('z' + n.id)]) {
       if (el) { el.classList.add('selected'); selectedEls.push(el); }
     }
   }
@@ -111,7 +114,9 @@
   };
 
   function scrollSelectionIntoView() {
-    const el = sel && document.getElementById(M.get(score, sel).id);
+    if (!sel) return;
+    const n = cur();
+    const el = n ? document.getElementById(n.id) : document.getElementById(`st${sel.m}_${sel.s}`);
     if (!el) return;
     const r = el.closest('g.staff')?.getBoundingClientRect() || el.getBoundingClientRect();
     const top = document.querySelector('header').offsetHeight + 8;
@@ -120,22 +125,28 @@
     else if (r.bottom > bottom) window.scrollBy(0, r.bottom - bottom);
   }
 
-  // Big-finger hit testing: choose the nearest staff first, then the
-  // nearest note/rest horizontally. No need to hit the note itself.
-  function hitTest(container, x, y, prefix) {
-    let best = null, bestScore = Infinity;
-    container.querySelectorAll('g.note, g.rest').forEach(el => {
-      if (prefix && !el.id.startsWith(prefix)) return;
-      const pos = idIndex.get(prefix ? el.id.slice(prefix.length) : el.id);
+  const headRect = el => (el.querySelector('.notehead') || el).getBoundingClientRect();
+
+  // Big-finger hit testing on the main score: nearest staff first, then the
+  // nearest note head (also vertically, to tell chord notes apart). Tapping
+  // an empty part of a staff selects that empty spot (beat) instead.
+  function hitTest(x, y) {
+    let best = null, bestD = Infinity;
+    $('score').querySelectorAll('g.note').forEach(el => {
+      const pos = idIndex.get(el.id);
       if (!pos) return;
-      const staff = el.closest('g.staff');
-      const sr = (staff || el).getBoundingClientRect();
-      const r = el.getBoundingClientRect();
+      const sr = (el.closest('g.staff') || el).getBoundingClientRect();
+      const r = headRect(el);
       const vd = y < sr.top ? sr.top - y : (y > sr.bottom ? y - sr.bottom : 0);
-      const hd = Math.abs(x - (r.left + r.width / 2));
-      const d = vd * 4 + hd;
-      if (d < bestScore) { bestScore = d; best = pos; }
+      const d = vd * 4 + Math.abs(x - (r.left + r.width / 2)) + Math.abs(y - (r.top + r.height / 2)) * 0.25;
+      if (d < bestD) { bestD = d; best = pos; }
     });
+    // an empty bar of a voice: pick it if the tap is inside that staff
+    const staffEl = document.elementsFromPoint(x, y).map(e => e.closest && e.closest('g.staff')).find(Boolean);
+    if (staffEl) {
+      const m = /^st(\d+)_(\d+)$/.exec(staffEl.id);
+      if (m && !score.measures[+m[1]].staves[+m[2]].length) return { m: +m[1], s: +m[2], i: -1, t: 0 };
+    }
     return best;
   }
 
@@ -146,6 +157,7 @@
     document.body.classList.add('editing');
     requestAnimationFrame(() => {
       document.body.style.paddingBottom = panel.offsetHeight + 'px';
+      layoutHandles();
       scrollSelectionIntoView();
     });
   }
@@ -171,29 +183,29 @@
     tkZoom.loadData(M.toMEI(sc, { measures: [sl.m], staves: [sl.s], idPrefix: 'z' }));
     zoomEl.querySelector(':scope > svg')?.remove();
     zoomEl.insertAdjacentHTML('afterbegin', tkZoom.renderToSVG(1));
-    const id = M.get(sc, sl).id;
-    document.getElementById('z' + id)?.classList.add('selected');
+    const n = M.get(sc, sl);
+    if (n) document.getElementById('z' + n.id)?.classList.add('selected');
     renderTips(sc, sl);
     updateHandles(sc, sl);
   }
 
   function renderPanel() {
     if (!sel) return;
-    const ev = M.get(score, sel);
+    const n = cur();
     renderVoiceTabs();
     renderZoom();
-    // durations
     document.querySelectorAll('#ed-durs [data-dur]').forEach(b =>
-      b.classList.toggle('on', +b.dataset.dur === ev.dur));
-    $('ed-dot').classList.toggle('on', !!ev.dots);
-    $('ed-rest').textContent = ev.rest ? 'Note' : 'Rest';
+      b.classList.toggle('on', !!n && +b.dataset.dur === n.dur));
+    $('ed-dot').classList.toggle('on', !!(n && n.dots));
     for (const [id, a] of [['ed-flat', -1], ['ed-nat', 0], ['ed-sharp', 1]]) {
       // light ♮ only for a real (written) natural, not for plain in-key notes
-      const on = !ev.rest && ev.alter === a && (a !== 0 || M.keyAlter(ev.step, score.key) !== 0);
+      const on = !!n && n.alter === a && (a !== 0 || M.keyAlter(n.step, score.key) !== 0);
       $(id).classList.toggle('on', on);
-      $(id).disabled = ev.rest;
+      $(id).disabled = !n;
     }
-    renderKeyboard(ev);
+    $('ed-del').disabled = !n;
+    $('ed-chord').disabled = !n;
+    renderKeyboard(n);
     $('ed-oct').textContent = `C${octaveFor(sel.s)}`;
   }
 
@@ -245,32 +257,17 @@
       b.style.width = (100 / 7 * 0.64) + '%';
       kbd.appendChild(b);
     });
+    // A key sets the selected note's pitch; on an empty spot it adds a note.
     kbd.addEventListener('click', e => {
       const key = e.target.closest('.key');
       if (!key || !sel) return;
       const midi = 12 * (octaveFor(sel.s) + 1) + +key.dataset.semi;
-      const cur = M.get(score, sel);
       previewNote(midi);
-      let r = M.setMidi(score, sel, midi);
-      // Typing into empty space (a rest): move on to the next rest, and make
-      // it the same length as the note just entered, so you can keep tapping
-      // keys to enter a run of notes. One tap = one undo step.
-      if (cur.rest) {
-        const next = M.step(r.score, sel, 1);
-        const nextEv = M.get(r.score, next);
-        if ((next.m !== sel.m || next.i !== sel.i) && nextEv.rest) {
-          if (M.ticks(nextEv) > M.ticks(cur)) {
-            const split = M.setDuration(r.score, next, cur.dur, cur.dots);
-            if (!split.error) r = split;
-          }
-          r = { score: r.score, sel: next };
-        }
-      }
-      commit(r);
+      commit(M.setMidi(score, sel, midi));
     });
   }
-  function renderKeyboard(ev) {
-    const midi = ev.rest ? -1 : M.midiOf(ev);
+  function renderKeyboard(n) {
+    const midi = n ? M.midiOf(n) : -1;
     document.querySelectorAll('#kbd .key').forEach(k => {
       k.classList.toggle('on', 12 * (octaveFor(sel.s) + 1) + +k.dataset.semi === midi);
     });
@@ -285,6 +282,288 @@
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (t.hidden = true), 2200);
+  }
+
+  function on(id, fn) { $(id).addEventListener('click', fn); }
+
+  function preview() {
+    const n = sel && cur();
+    if (n) previewNote(M.midiOf(n));
+  }
+
+  function badge(text) {
+    const b = $('zoom-badge');
+    b.hidden = !text;
+    if (text) b.textContent = text;
+  }
+
+  // ---------------- Free 2D dragging (shared by notes and handles) ----------------
+  // Up/down = pitch (one staff step per `pitchPx`), left/right = time on an
+  // eighth-note grid (one step per `timePx`), both at once. Dropping a note
+  // exactly onto another one (same time and length) makes a chord.
+  const GRID = 8;   // ticks: an eighth note
+
+  function startMove(base, pitchPx, timePx) {
+    return { base, pitchPx, timePx, steps: 0, cells: 0, draft: null, draftSel: null };
+  }
+  function updateMove(mv, dx, dy) {
+    const steps = Math.round(-dy / mv.pitchPx);
+    const cells = Math.round(dx / mv.timePx);
+    if (mv.draft && steps === mv.steps && cells === mv.cells) return;
+    mv.steps = steps; mv.cells = cells;
+    const n = M.get(mv.base.score, mv.base.sel);
+    const g = Math.min(GRID, M.ticks(n));
+    const r = M.moveNote(mv.base.score, mv.base.sel, steps, cells * g);
+    if (r.error) return;
+    const pitchChanged = !mv.draft || M.midiOf(M.get(r.score, r.sel)) !== M.midiOf(M.get(mv.draft, mv.draftSel));
+    mv.draft = r.score; mv.draftSel = r.sel;
+    renderZoom(r.score, r.sel);
+    const nn = M.get(r.score, r.sel);
+    const beat = 1 + nn.start / 16;
+    badge(`${noteName(nn)} · bar ${r.sel.m + 1} beat ${+beat.toFixed(2)}`);
+    if (pitchChanged) previewNote(M.midiOf(nn));
+  }
+  function finishMove(mv) {
+    badge('');
+    if (mv.draft && (mv.steps || mv.cells)) commit({ score: mv.draft, sel: mv.draftSel });
+    else renderZoom();
+  }
+
+  // ---------------- Gestures in the zoomed bar ----------------
+  // Touch a note and drag it anywhere (pitch + time). Tap = select.
+  // Swipe on empty space (above/below the notes) = next/previous bar.
+  const NOTE_REACH = 44;
+  let zdrag = null;
+
+  function staffStepPx() {
+    const staff = zoomEl.querySelector('g.staff');
+    const ys = staff ? [...staff.children].filter(c => c.tagName === 'path')
+      .map(p => p.getBoundingClientRect()).filter(r => r.height < 4 && r.width > 40)
+      .map(r => r.top).sort((a, b) => a - b) : [];
+    const gap = ys.length >= 5 ? (ys[ys.length - 1] - ys[0]) / (ys.length - 1) : 16;
+    return Math.max(gap / 2, 9);
+  }
+
+  function zoomHit(x, y) {
+    let best = null;
+    zoomEl.querySelectorAll('g.note').forEach(el => {
+      const pos = idIndex.get(el.id.slice(1));
+      if (!pos) return;
+      const r = headRect(el);
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const d = Math.hypot(x - cx, (y - cy) * 1.3);
+      if (!best || d < best.d) best = { pos, d };
+    });
+    return best;
+  }
+
+  function wireZoomGestures() {
+    zoomEl.addEventListener('pointerdown', e => {
+      if (!sel || zdrag) return;
+      const hit = zoomHit(e.clientX, e.clientY);
+      const onNote = !!(hit && hit.d <= NOTE_REACH);
+      zdrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, onNote, mv: null };
+      if (onNote) {
+        if (hit.pos.m !== sel.m || hit.pos.i !== sel.i || hit.pos.s !== sel.s) setSel(hit.pos, { scroll: false });
+        zdrag.mv = startMove({ score, sel }, staffStepPx(), 30);
+      }
+      try { zoomEl.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    zoomEl.addEventListener('pointermove', e => {
+      if (!zdrag || e.pointerId !== zdrag.id) return;
+      const dx = e.clientX - zdrag.x0, dy = e.clientY - zdrag.y0;
+      if (!zdrag.moved) {
+        if (Math.hypot(dx, dy) < 10) return;
+        zdrag.moved = true;
+        if (zdrag.onNote) zoomEl.classList.add('dragging');
+      }
+      if (zdrag.onNote) updateMove(zdrag.mv, dx, dy);
+    });
+    const end = e => {
+      if (!zdrag || e.pointerId !== zdrag.id) return;
+      const d = zdrag; zdrag = null;
+      zoomEl.classList.remove('dragging');
+      const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+      if (e.type === 'pointercancel') { badge(''); renderZoom(); return; }
+      if (!d.moved) { if (d.onNote) preview(); return; }
+      if (!d.onNote) {
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+          const m = sel.m + (dx < 0 ? 1 : -1);
+          if (m >= 0 && m < score.measures.length) setSel({ m, s: sel.s, i: 0 });
+        }
+        return;
+      }
+      finishMove(d.mv);
+    };
+    zoomEl.addEventListener('pointerup', end);
+    zoomEl.addEventListener('pointercancel', end);
+  }
+
+  // ---------------- Note tooltips + thumb fan ----------------
+  // Up to 5 notes of the zoomed bar get a numbered, coloured tooltip and a
+  // matching big handle on an arc in the bottom-right thumb zone. Drag a
+  // handle anywhere: up/down = pitch, left/right = time. Swipe on the empty
+  // fan area to scroll the window of 5 through the notes.
+  const FAN_N = 5;
+  const FAN_COLORS = ['#ff7b72', '#ffb454', '#5ed17e', '#58a6ff', '#c792ea'];
+  let winStart = 0;
+  let handles = [];
+  let handlesOn = true;
+
+  function windowOf(sc, sl) {
+    const notes = sc.measures[sl.m].staves[sl.s];
+    if (sl.i >= 0) {
+      if (sl.i < winStart) winStart = sl.i;
+      if (sl.i >= winStart + FAN_N) winStart = sl.i - FAN_N + 1;
+    }
+    winStart = Math.max(0, Math.min(winStart, Math.max(0, notes.length - FAN_N)));
+    return notes.slice(winStart, winStart + FAN_N).map((n, k) => ({ n, i: winStart + k }));
+  }
+
+  function renderTips(sc = score, sl = sel) {
+    const box = $('zoom-tips');
+    box.innerHTML = '';
+    if (!handlesOn || !sl) return;
+    const zr = zoomEl.getBoundingClientRect();
+    const usedAt = {};
+    windowOf(sc, sl).forEach(({ n }, k) => {
+      const el = document.getElementById('z' + n.id);
+      if (!el) return;
+      const head = headRect(el);
+      const chordTop = (el.closest('g.chord') || el).getBoundingClientRect().top;
+      // chord notes share a column: fan their tips out sideways
+      const col = Math.round(head.left);
+      const nth = usedAt[col] = (usedAt[col] || 0) + 1;
+      const t = document.createElement('div');
+      t.className = 'ztip';
+      t.textContent = k + 1;
+      t.style.background = t.style.borderColor = FAN_COLORS[k];
+      t.style.left = (head.left + head.width / 2 - zr.left + (nth - 1) * 24) + 'px';
+      t.style.top = Math.max(2, Math.min(chordTop, head.top) - zr.top - 30) + 'px';
+      box.appendChild(t);
+    });
+  }
+
+  // Arc around the bottom-right corner (the thumb's pivot).
+  function layoutHandles() {
+    const fan = $('fan');
+    const W = fan.clientWidth, H = fan.clientHeight;
+    if (!W) return;
+    const R = Math.max(120, Math.min(170, (W - 34 - 28 - 128) / 0.99));
+    const size = Math.min(58, R * 0.349 - 4);
+    const cx = W - 34, cy = H - 34;
+    handles.forEach((h, k) => {
+      const a = (8 + k * 20) * Math.PI / 180;       // 8°…88° from horizontal
+      Object.assign(h.style, {
+        width: size + 'px', height: size + 'px',
+        left: (cx - R * Math.cos(a) - size / 2) + 'px',
+        top: (cy - R * Math.sin(a) - size / 2) + 'px',
+      });
+    });
+    // thumb buttons inside the arc, around the corner
+    const place = (id, r, deg) => {
+      const b = $(id), a = deg * Math.PI / 180, sz = 52;
+      Object.assign(b.style, { left: (cx - r * Math.cos(a) - sz / 2) + 'px', top: (cy - r * Math.sin(a) - sz / 2) + 'px', width: sz + 'px', height: sz + 'px' });
+    };
+    place('ed-add', 0, 0);
+    place('ed-chord', 76, 62);
+    place('ed-playbar', 76, 12);
+  }
+
+  function updateHandles(sc = score, sl = sel) {
+    if (!handles.length || !sl) return;
+    const win = windowOf(sc, sl);
+    handles.forEach((h, k) => {
+      const w = win[k];
+      h.hidden = !w || !handlesOn;
+      if (!w) return;
+      h.dataset.i = w.i;
+      h.innerHTML = `<small>${k + 1}</small>${noteName(w.n)}`;
+      h.style.borderColor = FAN_COLORS[k];
+      h.style.color = FAN_COLORS[k];
+      h.classList.toggle('on', w.i === sl.i);
+    });
+  }
+
+  function setHandlesOn(v) {
+    handlesOn = v;
+    document.body.classList.toggle('no-handles', !v);
+    $('ed-handles').classList.toggle('on', v);
+    $('ed-handles').setAttribute('aria-pressed', v);
+    try { localStorage.setItem('music-editor-handles', v ? '1' : '0'); } catch (e) {}
+    if (sel) { renderTips(); updateHandles(); }
+    if (!panel.hidden) document.body.style.paddingBottom = panel.offsetHeight + 'px';
+  }
+
+  function wireFan() {
+    const fan = $('fan');
+    for (let k = 0; k < FAN_N; k++) {
+      const h = document.createElement('button');
+      h.className = 'handle';
+      h.setAttribute('aria-label', 'Note handle ' + (k + 1));
+      fan.appendChild(h);
+      handles.push(h);
+    }
+    layoutHandles();
+    new ResizeObserver(layoutHandles).observe(fan);
+
+    let hd = null;     // handle drag
+    handles.forEach(h => {
+      h.addEventListener('pointerdown', e => {
+        if (!sel || hd) return;
+        e.preventDefault(); e.stopPropagation();
+        const target = { m: sel.m, s: sel.s, i: +h.dataset.i };
+        if (target.i !== sel.i) setSel(target, { scroll: false });
+        hd = { id: e.pointerId, h, x0: e.clientX, y0: e.clientY, moved: false, mv: startMove({ score, sel }, 18, 28) };
+        try { h.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      h.addEventListener('pointermove', e => {
+        if (!hd || e.pointerId !== hd.id) return;
+        const dx = e.clientX - hd.x0, dy = e.clientY - hd.y0;
+        if (!hd.moved) {
+          if (Math.hypot(dx, dy) < 10) return;
+          hd.moved = true;
+          hd.h.classList.add('dragging');
+        }
+        updateMove(hd.mv, dx, dy);
+      });
+      const end = e => {
+        if (!hd || e.pointerId !== hd.id) return;
+        const d = hd; hd = null;
+        d.h.classList.remove('dragging');
+        if (e.type === 'pointercancel') { badge(''); renderZoom(); return; }
+        if (!d.moved) { preview(); return; }
+        finishMove(d.mv);
+      };
+      h.addEventListener('pointerup', end);
+      h.addEventListener('pointercancel', end);
+    });
+
+    // Swipe on the empty fan area: scroll through notes (one per 44 px),
+    // across bar lines; the tooltips and handles follow.
+    let sw = null;
+    fan.addEventListener('pointerdown', e => {
+      if (!sel || e.target.closest('button')) return;
+      sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, done: 0 };
+      try { fan.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    fan.addEventListener('pointermove', e => {
+      if (!sw || e.pointerId !== sw.id) return;
+      // up or left = forward, down or right = back
+      const d = -(e.clientY - sw.y0) - (e.clientX - sw.x0);
+      const want = Math.trunc(d / 44);
+      while (sw.done < want) { const n = M.step(score, sel, 1); if (n === sel) break; sw.done++; setSel(n, { scroll: false }); }
+      while (sw.done > want) { const n = M.step(score, sel, -1); if (n === sel) break; sw.done--; setSel(n, { scroll: false }); }
+    });
+    const swEnd = e => { if (sw && e.pointerId === sw.id) { sw = null; scrollSelectionIntoView(); } };
+    fan.addEventListener('pointerup', swEnd);
+    fan.addEventListener('pointercancel', swEnd);
+
+    let pref = true;
+    try { pref = localStorage.getItem('music-editor-handles') !== '0'; } catch (e) {}
+    setHandlesOn(pref);
+    on('ed-handles', () => setHandlesOn(!handlesOn));
   }
 
   // ---------------- Sheets ----------------
@@ -352,127 +631,9 @@
     });
   }
 
-  // ---------------- Drag gestures in the zoomed bar ----------------
-  // Touch a note and:
-  //   drag up/down     -> pitch, one staff step at a time (sound on each step)
-  //   drag left/right  -> move the note earlier/later in the bar
-  // Swipe on empty space left/right -> next/previous bar. A tap selects.
-  // The first 10 px of movement decide the direction; the whole drag is
-  // one undo step.
-  const NOTE_REACH = 44;     // px: how far from a note a touch still grabs it
-  const H_STEP = 48;         // px of horizontal drag per position
-  let drag = null;
-
-  function staffStepPx() {
-    const staff = zoomEl.querySelector('g.staff');
-    const ys = staff ? [...staff.children].filter(c => c.tagName === 'path')
-      .map(p => p.getBoundingClientRect()).filter(r => r.height < 4 && r.width > 40)
-      .map(r => r.top).sort((a, b) => a - b) : [];
-    const gap = ys.length >= 5 ? (ys[ys.length - 1] - ys[0]) / (ys.length - 1) : 16;
-    return Math.max(gap / 2, 9);     // half a line gap = one step; not too twitchy
-  }
-
-  function zoomHit(x, y) {
-    let best = null;
-    zoomEl.querySelectorAll('g.note, g.rest').forEach(el => {
-      const pos = idIndex.get(el.id.slice(1));
-      if (!pos) return;
-      const r = el.getBoundingClientRect();
-      const hd = Math.abs(x - (r.left + r.width / 2));
-      const vd = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
-      if (!best || hd < best.hd) best = { pos, hd, vd };
-    });
-    return best;
-  }
-
-  function badge(text) {
-    const b = $('zoom-badge');
-    b.hidden = !text;
-    if (text) b.textContent = text;
-  }
-
-  const ACC_TXT = { '-1': '♭', 0: '', 1: '♯' };
-  const evName = ev => ev.rest ? 'Rest' : ev.step + (ACC_TXT[ev.alter] || '') + ev.oct;
-
-  function wireZoomGestures() {
-    zoomEl.addEventListener('pointerdown', e => {
-      if (!sel || drag) return;
-      const hit = zoomHit(e.clientX, e.clientY);
-      const onNote = !!(hit && hit.hd <= NOTE_REACH && hit.vd <= 30);
-      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, axis: null, onNote,
-        base: null, draft: null, draftSel: null, last: 0 };
-      if (onNote) {
-        if (hit.pos.m !== sel.m || hit.pos.i !== sel.i || hit.pos.s !== sel.s) setSel(hit.pos, { scroll: false });
-        drag.base = { score, sel };
-      }
-      try { zoomEl.setPointerCapture(e.pointerId); } catch (err) {}
-      e.preventDefault();
-    });
-
-    zoomEl.addEventListener('pointermove', e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
-      if (!drag.axis) {
-        if (Math.hypot(dx, dy) < 10) return;
-        drag.axis = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
-        if (drag.onNote && drag.axis === 'v') drag.stepPx = staffStepPx();
-        if (drag.onNote) zoomEl.classList.add('dragging');
-      }
-      if (!drag.onNote) return;
-      const { score: bs, sel: bsel } = drag.base;
-      if (drag.axis === 'v') {
-        const steps = Math.round(-dy / drag.stepPx);
-        if (steps === drag.last && drag.draft) return;
-        drag.last = steps;
-        const r = M.shiftPitch(bs, bsel, steps);
-        drag.draft = r.score; drag.draftSel = bsel;
-        renderZoom(r.score, bsel);
-        const ev = M.get(r.score, bsel);
-        badge(evName(ev));
-        previewNote(M.midiOf(ev));
-      } else {
-        const len = bs.measures[bsel.m].staves[bsel.s].length;
-        let moves = Math.trunc(dx / H_STEP);
-        moves = Math.max(-bsel.i, Math.min(len - 1 - bsel.i, moves));
-        if (moves === drag.last && drag.draft) return;
-        drag.last = moves;
-        let r = { score: bs, sel: bsel };
-        for (let k = 0; k < Math.abs(moves); k++) r = M.swapEvent(r.score, r.sel, Math.sign(moves));
-        drag.draft = r.score; drag.draftSel = r.sel;
-        renderZoom(r.score, r.sel);
-        badge(moves ? (moves > 0 ? `→ ${moves}` : `← ${-moves}`) : '');
-      }
-    });
-
-    const end = e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const d = drag; drag = null;
-      zoomEl.classList.remove('dragging');
-      badge('');
-      const dx = e.clientX - d.x0;
-      if (e.type === 'pointercancel') { renderZoom(); return; }
-      if (!d.axis) {                         // a tap
-        if (d.onNote) preview();
-        return;
-      }
-      if (!d.onNote) {                       // swipe on empty space: change bar
-        if (d.axis === 'h' && Math.abs(dx) > 40) {
-          const m = sel.m + (dx < 0 ? 1 : -1);
-          if (m >= 0 && m < score.measures.length) setSel({ m, s: sel.s, i: 0 });
-        }
-        return;
-      }
-      const changed = d.draft && (d.axis === 'v' ? d.last !== 0 || M.get(d.base.score, d.base.sel).rest : d.last !== 0);
-      if (changed) commit({ score: d.draft, sel: d.draftSel });
-      else renderZoom();
-    };
-    zoomEl.addEventListener('pointerup', end);
-    zoomEl.addEventListener('pointercancel', end);
-  }
-
   // ---------------- Box select ----------------
-  // In select mode, dragging on the score draws a box; every note/rest
-  // whose head is inside is picked. A tap adds/removes one note. The page
+  // In select mode, dragging on the score draws a box; every note whose
+  // head is inside is picked. A tap adds/removes one note. The page
   // scrolls automatically when dragging near the top/bottom edge.
   let selecting = false;
   let picked = new Set();
@@ -502,7 +663,7 @@
     for (const id of picked) document.getElementById(id)?.classList.add('picked');
   }
   function updateSelbar() {
-    const n = [...picked].filter(id => { const p = idIndex.get(id); return p && !M.get(score, p).rest; }).length;
+    const n = [...picked].filter(id => idIndex.has(id)).length;
     $('sel-info').textContent = picked.size
       ? `${n} note${n === 1 ? '' : 's'} picked — drag again to change, tap to add/remove`
       : 'Drag a box over the notes you want';
@@ -521,9 +682,9 @@
       rectEl.hidden = false;
       const wr = scoreWrap.getBoundingClientRect();
       const now = new Set();
-      $('score').querySelectorAll('g.note, g.rest').forEach(el => {
+      $('score').querySelectorAll('g.note').forEach(el => {
         if (!idIndex.has(el.id)) return;
-        const r = (el.querySelector('.notehead') || el).getBoundingClientRect();
+        const r = headRect(el);
         const cx = r.left + r.width / 2 - wr.left, cy = r.top + r.height / 2 - wr.top;
         if (cx >= l && cx <= l + w && cy >= t && cy <= t + h) now.add(el.id);
       });
@@ -536,7 +697,7 @@
       const topEdge = document.querySelector('header').offsetHeight + 40;
       const bottomEdge = window.innerHeight - $('selbar').offsetHeight - 40;
       const dy = box.cy < topEdge ? -12 : box.cy > bottomEdge ? 12 : 0;
-      if (dy) { window.scrollBy(0, dy); updateBox(); }
+      if (dy && box.moved) { window.scrollBy(0, dy); updateBox(); }
       scrollTimer = requestAnimationFrame(autoScroll);
     }
 
@@ -561,11 +722,11 @@
       rectEl.hidden = true;
       if (!b.moved && e.type !== 'pointercancel') {
         // a tap toggles the nearest note
-        const pos = hitTest($('score'), e.clientX, e.clientY);
-        if (pos) {
-          const id = M.get(score, pos).id;
+        const pos = hitTest(e.clientX, e.clientY);
+        const n = pos && M.get(score, pos);
+        if (n) {
           picked = new Set(b.before);
-          picked.has(id) ? picked.delete(id) : picked.add(id);
+          picked.has(n.id) ? picked.delete(n.id) : picked.add(n.id);
           applyPicks();
           updateSelbar();
         }
@@ -585,9 +746,8 @@
       toast(`Saved to bank as "Motif ${n}"`);
     });
     on('sel-clear', () => {
-      const ids = picked;
-      commit(M.clearEvents(score, ids));
-      picked = ids;
+      commit(M.clearEvents(score, picked));
+      picked = new Set();
       applyPicks();
       updateSelbar();
     });
@@ -608,11 +768,11 @@
     const list = $('bank-list');
     const bank = loadBank();
     $('bank-hint').textContent = sel
-      ? `Paste puts the motif at the selected note (bar ${sel.m + 1}, ${score.staves[sel.s].name}).`
+      ? `Paste adds the motif at the selected spot (bar ${sel.m + 1}, ${score.staves[sel.s].name}).`
       : 'Tap a note in the score first — then Paste puts the motif there.';
     list.innerHTML = '';
     if (!bank.length) {
-      list.innerHTML = '<div class="bank-empty">No motifs yet. Use ⬚ Select, drag a box over some notes, then “Save to bank”.</div>';
+      list.innerHTML = '<div class="bank-empty">No motifs yet. Use ⬚ Select, drag a box over some notes, then “Save”.</div>';
       return;
     }
     if (!tkPrev) {
@@ -656,196 +816,20 @@
     });
   }
 
-  // ---------------- Note tooltips + thumb fan ----------------
-  // Up to 5 notes of the zoomed bar get a numbered, coloured tooltip and a
-  // matching big handle on an arc in the right-thumb zone. Drag a handle
-  // up/down for pitch, left/right to move the note in time. Swipe on the
-  // empty fan area to scroll the window of 5 through the notes.
-  const FAN_N = 5;
-  const FAN_COLORS = ['#ff7b72', '#ffb454', '#5ed17e', '#58a6ff', '#c792ea'];
-  const H_PITCH_STEP = 18;   // px per pitch step when dragging a handle
-  let winStart = 0;
-  let handles = [];
-  let handlesOn = true;
-
-  function windowOf(sc, sl) {
-    const evs = sc.measures[sl.m].staves[sl.s];
-    if (sl.i < winStart) winStart = sl.i;
-    if (sl.i >= winStart + FAN_N) winStart = sl.i - FAN_N + 1;
-    winStart = Math.max(0, Math.min(winStart, Math.max(0, evs.length - FAN_N)));
-    return evs.slice(winStart, winStart + FAN_N).map((ev, k) => ({ ev, i: winStart + k }));
-  }
-
-  function renderTips(sc = score, sl = sel) {
-    const box = $('zoom-tips');
-    box.innerHTML = '';
-    if (!handlesOn || !sl) return;
-    const zr = zoomEl.getBoundingClientRect();
-    windowOf(sc, sl).forEach(({ ev }, k) => {
-      const el = document.getElementById('z' + ev.id);
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const head = (el.querySelector('.notehead') || el).getBoundingClientRect();
-      const t = document.createElement('div');
-      t.className = 'ztip';
-      t.textContent = k + 1;
-      t.style.background = t.style.borderColor = FAN_COLORS[k];
-      t.style.left = (head.left + head.width / 2 - zr.left) + 'px';
-      t.style.top = Math.max(2, r.top - zr.top - 30) + 'px';
-      box.appendChild(t);
-    });
-  }
-
-  // Arc around the bottom-right corner (the thumb's pivot).
-  function layoutHandles() {
-    const fan = $('fan');
-    const W = fan.clientWidth, H = fan.clientHeight;
-    const R = Math.max(120, Math.min(170, (W - 34 - 28 - 128) / 0.99));
-    const size = Math.min(58, R * 0.349 - 4);
-    const cx = W - 34, cy = H - 34;
-    handles.forEach((h, k) => {
-      const a = (8 + k * 20) * Math.PI / 180;       // 8°…88° from horizontal
-      Object.assign(h.style, {
-        width: size + 'px', height: size + 'px',
-        left: (cx - R * Math.cos(a) - size / 2) + 'px',
-        top: (cy - R * Math.sin(a) - size / 2) + 'px',
-      });
-    });
-  }
-
-  function updateHandles(sc = score, sl = sel) {
-    if (!handles.length || !sl) return;
-    const win = windowOf(sc, sl);
-    handles.forEach((h, k) => {
-      const w = win[k];
-      h.hidden = !w || !handlesOn;
-      if (!w) return;
-      h.dataset.i = w.i;
-      h.innerHTML = `<small>${k + 1}</small>${evName(w.ev)}`;
-      h.style.borderColor = FAN_COLORS[k];
-      h.style.color = FAN_COLORS[k];
-      h.classList.toggle('on', w.i === sl.i);
-    });
-  }
-
-  function setHandlesOn(v) {
-    handlesOn = v;
-    document.body.classList.toggle('no-handles', !v);
-    $('ed-handles').classList.toggle('on', v);
-    $('ed-handles').setAttribute('aria-pressed', v);
-    try { localStorage.setItem('music-editor-handles', v ? '1' : '0'); } catch (e) {}
-    if (sel) { renderTips(); updateHandles(); }
-    if (!panel.hidden) document.body.style.paddingBottom = panel.offsetHeight + 'px';
-  }
-
-  function wireFan() {
-    const fan = $('fan');
-    for (let k = 0; k < FAN_N; k++) {
-      const h = document.createElement('button');
-      h.className = 'handle';
-      h.setAttribute('aria-label', 'Note handle ' + (k + 1));
-      fan.appendChild(h);
-      handles.push(h);
-    }
-    layoutHandles();
-    new ResizeObserver(layoutHandles).observe(fan);
-
-    let hd = null;     // handle drag
-    handles.forEach(h => {
-      h.addEventListener('pointerdown', e => {
-        if (!sel || hd) return;
-        e.preventDefault(); e.stopPropagation();
-        const target = { m: sel.m, s: sel.s, i: +h.dataset.i };
-        if (target.i !== sel.i) setSel(target, { scroll: false });
-        hd = { id: e.pointerId, h, x0: e.clientX, y0: e.clientY, axis: null, base: { score, sel }, draft: null, draftSel: null, last: 0 };
-        try { h.setPointerCapture(e.pointerId); } catch (err) {}
-      });
-      h.addEventListener('pointermove', e => {
-        if (!hd || e.pointerId !== hd.id) return;
-        const dx = e.clientX - hd.x0, dy = e.clientY - hd.y0;
-        if (!hd.axis) {
-          if (Math.hypot(dx, dy) < 10) return;
-          hd.axis = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
-          hd.h.classList.add('dragging');
-        }
-        const { score: bs, sel: bsel } = hd.base;
-        if (hd.axis === 'v') {
-          const steps = Math.round(-dy / H_PITCH_STEP);
-          if (steps === hd.last && hd.draft) return;
-          hd.last = steps;
-          const r = M.shiftPitch(bs, bsel, steps);
-          hd.draft = r.score; hd.draftSel = bsel;
-          renderZoom(r.score, bsel);
-          const ev = M.get(r.score, bsel);
-          badge(evName(ev));
-          previewNote(M.midiOf(ev));
-        } else {
-          const len = bs.measures[bsel.m].staves[bsel.s].length;
-          const moves = Math.max(-bsel.i, Math.min(len - 1 - bsel.i, Math.trunc(dx / H_STEP)));
-          if (moves === hd.last && hd.draft) return;
-          hd.last = moves;
-          let r = { score: bs, sel: bsel };
-          for (let k = 0; k < Math.abs(moves); k++) r = M.swapEvent(r.score, r.sel, Math.sign(moves));
-          hd.draft = r.score; hd.draftSel = r.sel;
-          renderZoom(r.score, r.sel);
-          badge(moves ? (moves > 0 ? `→ ${moves}` : `← ${-moves}`) : '');
-        }
-      });
-      const end = e => {
-        if (!hd || e.pointerId !== hd.id) return;
-        const d = hd; hd = null;
-        d.h.classList.remove('dragging');
-        badge('');
-        if (e.type === 'pointercancel') { renderZoom(); return; }
-        if (!d.axis) { preview(); return; }
-        const changed = d.draft && (d.last !== 0 || (d.axis === 'v' && M.get(d.base.score, d.base.sel).rest));
-        if (changed) commit({ score: d.draft, sel: d.draftSel }); else renderZoom();
-      };
-      h.addEventListener('pointerup', end);
-      h.addEventListener('pointercancel', end);
-    });
-
-    // Swipe on the empty fan area: scroll through notes (one per 44 px),
-    // across bar lines; the tooltips and handles follow.
-    let sw = null;
-    fan.addEventListener('pointerdown', e => {
-      if (!sel || e.target.closest('button')) return;
-      sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, done: 0 };
-      try { fan.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    fan.addEventListener('pointermove', e => {
-      if (!sw || e.pointerId !== sw.id) return;
-      // up or left = forward, down or right = back
-      const d = -(e.clientY - sw.y0) - (e.clientX - sw.x0);
-      const want = Math.trunc(d / 44);
-      while (sw.done < want) { const n = M.step(score, sel, 1); if (n === sel) break; sw.done++; setSel(n, { scroll: false }); }
-      while (sw.done > want) { const n = M.step(score, sel, -1); if (n === sel) break; sw.done--; setSel(n, { scroll: false }); }
-    });
-    const swEnd = e => { if (sw && e.pointerId === sw.id) { sw = null; scrollSelectionIntoView(); } };
-    fan.addEventListener('pointerup', swEnd);
-    fan.addEventListener('pointercancel', swEnd);
-
-    let pref = true;
-    try { pref = localStorage.getItem('music-editor-handles') !== '0'; } catch (e) {}
-    setHandlesOn(pref);
-    on('ed-handles', () => setHandlesOn(!handlesOn));
-  }
+  // Seconds at the start of bar m (and its end).
+  const barSeconds = m => {
+    const q = 60 / score.tempo, perBar = M.measureTicks(score) / (M.TPW / 4);
+    return [m * perBar * q, (m + 1) * perBar * q];
+  };
 
   // ---------------- Wiring ----------------
-  function on(id, fn) { $(id).addEventListener('click', fn); }
-
-  function preview() {
-    const ev = sel && M.get(score, sel);
-    if (ev && !ev.rest) previewNote(M.midiOf(ev));
-  }
-
   function wire() {
     buildKeyboard();
 
-    // Tap on the main score selects the nearest note/rest.
+    // Tap on the main score selects the nearest note (or an empty bar).
     scoreWrap.addEventListener('click', e => {
       if (selecting) return;
-      const pos = hitTest($('score'), e.clientX, e.clientY);
+      const pos = hitTest(e.clientX, e.clientY);
       if (pos) setSel(pos, { scroll: false });
     });
     wireZoomGestures();
@@ -855,42 +839,41 @@
     on('ed-next', () => sel && setSel(M.step(score, sel, 1)));
 
     document.querySelectorAll('#ed-durs [data-dur]').forEach(b =>
-      b.addEventListener('click', () => sel && commit(M.setDuration(score, sel, +b.dataset.dur, M.get(score, sel).dots))));
+      b.addEventListener('click', () => {
+        const n = sel && cur();
+        if (n) commit(M.setDuration(score, sel, +b.dataset.dur, n.dots));
+      }));
     on('ed-dot', () => {
-      if (!sel) return;
-      const ev = M.get(score, sel);
-      commit(M.setDuration(score, sel, ev.dur, ev.dots ? 0 : 1));
+      const n = sel && cur();
+      if (n) commit(M.setDuration(score, sel, n.dur, n.dots ? 0 : 1));
     });
 
-    on('ed-up', () => { if (sel) { commit(M.nudge(score, sel, 1)); preview(); } });
-    on('ed-down', () => { if (sel) { commit(M.nudge(score, sel, -1)); preview(); } });
+    on('ed-up', () => { if (sel && cur()) { commit(M.nudge(score, sel, 1)); preview(); } });
+    on('ed-down', () => { if (sel && cur()) { commit(M.nudge(score, sel, -1)); preview(); } });
     on('ed-flat', () => { if (sel) { commit(M.setAccidental(score, sel, -1)); preview(); } });
     on('ed-nat', () => { if (sel) { commit(M.setAccidental(score, sel, 0)); preview(); } });
     on('ed-sharp', () => { if (sel) { commit(M.setAccidental(score, sel, 1)); preview(); } });
-    on('ed-rest', () => {
+    on('ed-del', () => { if (sel && cur()) commit(M.deleteNote(score, sel)); });
+
+    // Thumb buttons
+    on('ed-add', () => { if (sel) { commit(M.addNoteAfter(score, sel)); preview(); } });
+    on('ed-chord', () => { if (sel && cur()) { commit(M.addChordNote(score, sel)); preview(); } });
+    on('ed-playbar', () => {
       if (!sel) return;
-      commit(M.get(score, sel).rest ? M.toNote(score, sel) : M.toRest(score, sel));
-      preview();
+      const [t0, t1] = barSeconds(sel.m);
+      const ids = new Set(score.measures[sel.m].staves[sel.s].map(n => n.id));
+      playSection(t0, t1, id => ids.has(id));
     });
 
     on('oct-down', () => { if (sel && octaveFor(sel.s) > 1) { octave[sel.s]--; renderPanel(); } });
     on('oct-up', () => { if (sel && octaveFor(sel.s) < 7) { octave[sel.s]++; renderPanel(); } });
 
     on('ed-addbar', () => sel && commit(M.addMeasureAfter(score, sel)));
-    on('ed-dupbar', () => { if (sel) { commit(M.duplicateMeasure(score, sel)); toast(`Bar copied — the copy is bar ${sel.m + 1}`); } });
-    on('ed-select', enterSelect);
-    on('menu-select', enterSelect);
-    on('ed-bank', () => { openSheet('bank'); renderBank(); });
-    on('menu-bank', () => { closeSheets(); openSheet('bank'); renderBank(); });
-    on('bank-close', closeSheets);
-    wireBoxSelect();
-    wireFan();
     on('ed-delbar', () => sel && commit(M.deleteMeasure(score, sel)));
+    on('ed-dupbar', () => { if (sel) { commit(M.duplicateMeasure(score, sel)); toast(`Bar copied — the copy is bar ${sel.m + 1}`); } });
     on('ed-playhere', () => {
       if (!sel) return;
-      const evs = score.measures[sel.m].staves[sel.s];
-      let t = sel.m * M.measureTicks(score);
-      for (let k = 0; k < sel.i; k++) t += M.ticks(evs[k]);
+      const t = sel.m * M.measureTicks(score) + M.selTime(score, sel);
       playFrom((t / (M.TPW / 4)) * 60 / score.tempo);
     });
     on('ed-reset', () => {
@@ -919,7 +902,7 @@
       document.body.style.paddingBottom = panel.offsetHeight + 'px';
     });
 
-    // Menu + voices sheets
+    // Menu + voices + bank sheets
     on('btn-menu', () => openSheet('menu'));
     on('menu-close', closeSheets);
     on('menu-voices', () => { closeSheets(); openSheet('voices'); renderVoices(); });
@@ -928,10 +911,16 @@
     on('voice-add', () => {
       const r = M.addVoice(score);
       commit({ score: r.score });
-      // focus the new name so it can be renamed straight away
       const inputs = document.querySelectorAll('#voice-list input');
       inputs[inputs.length - 1]?.scrollIntoView({ block: 'nearest' });
     });
+    on('ed-select', enterSelect);
+    on('menu-select', enterSelect);
+    on('ed-bank', () => { openSheet('bank'); renderBank(); });
+    on('menu-bank', () => { closeSheets(); openSheet('bank'); renderBank(); });
+    on('bank-close', closeSheets);
+    wireBoxSelect();
+    wireFan();
 
     on('btn-undo', undo);
     on('btn-redo', redo);

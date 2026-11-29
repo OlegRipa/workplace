@@ -2,15 +2,24 @@
 // Pure functions: no DOM, no audio. Every edit returns a NEW score object,
 // which makes undo/redo a simple list of snapshots.
 //
-// Score shape:
+// Notes are INDEPENDENT: each has its own start time, length and pitch.
+// Rests, chords and split stems are worked out only when exporting to MEI:
+//   - notes with the same start + length form a chord
+//   - notes that overlap otherwise go into extra layers (stems up / down)
+//   - gaps become rests
+//
+// Score shape (format 2):
 // {
-//   title, composer, tempo,            // tempo in quarter notes per minute
-//   key: 2,                            // fifths: 2 = D major, -1 = F major
+//   format: 2, title, composer, tempo,        // tempo in quarter notes per minute
+//   key: 2,                                    // fifths: 2 = D major, -1 = F major
 //   meter: { count: 4, unit: 4 },
 //   staves: [{ name: 'Melody', clef: 'G', line: 2, muted: false }, ...],   // one per voice
-//   measures: [ { staves: [ [event, ...], [event, ...] ] } ]
+//   measures: [ { staves: [ [note, ...], [note, ...] ] } ]                  // notes sorted
 // }
-// event: { id, rest: true|false, dur: 1|2|4|8|16, dots: 0|1, step: 'C'..'B', oct, alter: -1|0|1 }
+// note: { id, start (ticks in the bar), dur: 1|2|4|8|16, dots: 0|1, step: 'C'..'B', oct, alter: -1|0|1 }
+//
+// Selection: { m, s, i } where i indexes the bar's sorted notes, or
+//            { m, s, i: -1, t } = an empty spot (cursor at tick t of the bar).
 
 (function (global) {
   'use strict';
@@ -22,6 +31,7 @@
   const FLAT_ORDER = ['B', 'E', 'A', 'D', 'G', 'C', 'F'];
   // Standard durations, largest first (used to fill gaps with rests).
   const DUR_TABLE = [[1, 0], [2, 1], [2, 0], [4, 1], [4, 0], [8, 1], [8, 0], [16, 1], [16, 0]];
+  const VALID_DUR = new Set(DUR_TABLE.map(([d, k]) => d + '/' + k));
 
   let idCounter = 0;
   function newId() {
@@ -39,8 +49,8 @@
     return 0;
   }
 
-  function midiOf(ev) {
-    return 12 * (ev.oct + 1) + STEP_SEMI[ev.step] + ev.alter;
+  function midiOf(n) {
+    return 12 * (n.oct + 1) + STEP_SEMI[n.step] + n.alter;
   }
 
   // MIDI number -> spelled pitch. Black keys use sharps in sharp/natural
@@ -50,37 +60,39 @@
     const pc = ((midi % 12) + 12) % 12;
     const natural = STEPS.find(s => STEP_SEMI[s] === pc);
     if (natural) return { step: natural, oct, alter: 0 };
-    if (fifths < 0) {
-      const up = STEPS.find(s => STEP_SEMI[s] === pc + 1);
-      return { step: up, oct, alter: -1 };
-    }
-    const down = STEPS.find(s => STEP_SEMI[s] === pc - 1);
-    return { step: down, oct, alter: 1 };
+    if (fifths < 0) return { step: STEPS.find(s => STEP_SEMI[s] === pc + 1), oct, alter: -1 };
+    return { step: STEPS.find(s => STEP_SEMI[s] === pc - 1), oct, alter: 1 };
   }
 
-  // Fill `t` ticks with standard rest values, largest first.
-  function restsFor(t) {
+  // Split `t` ticks into standard values, largest first.
+  function durationsFor(t) {
     const out = [];
     for (const [dur, dots] of DUR_TABLE) {
       const v = (TPW / dur) * (dots ? 1.5 : 1);
-      while (t >= v) { out.push({ id: newId(), rest: true, dur, dots }); t -= v; }
+      while (t >= v) { out.push({ dur, dots }); t -= v; }
     }
     return out;
   }
 
-  function note(step, oct, dur, dots, fifths, alter) {
-    return { id: newId(), rest: false, dur, dots: dots || 0, step, oct,
-      alter: alter === undefined ? keyAlter(step, fifths) : alter };
+  const sortBar = notes => notes.sort((a, b) => a.start - b.start || midiOf(a) - midiOf(b));
+
+  function mkNote(start, dur, dots, step, oct, alter) {
+    return { id: newId(), start, dur, dots: dots ? 1 : 0, step, oct, alter };
   }
 
   // ---------------- Sample: Ode to Joy (Beethoven), grand staff ----------------
   function sampleScore() {
     const key = 2;   // D major
     // Compact notation: "F4" = F octave 4 quarter; suffix ":2" half, ":8" eighth, "." dotted.
-    const parse = bar => bar.trim().split(/\s+/).map(tok => {
-      const m = /^([A-G])(\d)(?::(\d+))?(\.)?$/.exec(tok);
-      return note(m[1], +m[2], m[3] ? +m[3] : 4, m[4] ? 1 : 0, key);
-    });
+    const parse = bar => {
+      let t = 0;
+      return bar.trim().split(/\s+/).map(tok => {
+        const m = /^([A-G])(\d)(?::(\d+))?(\.)?$/.exec(tok);
+        const n = mkNote(t, m[3] ? +m[3] : 4, m[4] ? 1 : 0, m[1], +m[2], keyAlter(m[1], key));
+        t += ticks(n);
+        return n;
+      });
+    };
     const melody = [
       'F4 F4 G4 A4', 'A4 G4 F4 E4', 'D4 D4 E4 F4', 'F4. E4:8 E4:2',
       'F4 F4 G4 A4', 'A4 G4 F4 E4', 'D4 D4 E4 F4', 'E4. D4:8 D4:2',
@@ -94,6 +106,7 @@
       'D3:2 F3:2', 'A2:2 A2:2', 'D3:2 G2:2', 'A2:2 D3:2',
     ];
     return {
+      format: 2,
       title: 'Ode to Joy',
       composer: 'Ludwig van Beethoven',
       tempo: 120,
@@ -108,20 +121,49 @@
   }
 
   function emptyMeasure(score) {
-    return { staves: score.staves.map(() => restsFor(measureTicks(score))) };
+    return { staves: score.staves.map(() => []) };
   }
 
   // ---------------- MEI export ----------------
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const ACC = { '-2': 'ff', '-1': 'f', 0: 'n', 1: 's', 2: 'x' };
 
-  // opts.staves: subset of voice indexes to export (for the zoom view)
-  // opts.measures: subset of measure indexes to export (for the zoom view)
+  function abbr(name) {
+    const w = String(name).trim();
+    return w.length <= 4 ? w : w.slice(0, 3) + '.';
+  }
+
+  const isPianoPair = score => score.staves.length === 2 &&
+    score.staves[0].clef === 'G' && score.staves[1].clef === 'F';
+
+  // Notes of one voice in one bar -> layers of chords (see header comment).
+  function layersFor(notes) {
+    const groups = new Map();
+    for (const n of notes) {
+      const k = n.start + '|' + n.dur + '|' + n.dots;
+      if (!groups.has(k)) groups.set(k, { start: n.start, len: ticks(n), dur: n.dur, dots: n.dots, notes: [] });
+      groups.get(k).notes.push(n);
+    }
+    const sorted = [...groups.values()].sort((a, b) => a.start - b.start || b.len - a.len);
+    const layers = [];
+    for (const g of sorted) {
+      let L = layers.find(l => l.end <= g.start);
+      if (!L) { L = { end: 0, items: [] }; layers.push(L); }
+      L.items.push(g);
+      L.end = g.start + g.len;
+    }
+    return layers;
+  }
+
+  // opts.staves:   subset of voice indexes to export (zoom view)
+  // opts.measures: subset of measure indexes to export (zoom view)
   // opts.idPrefix: prefix for xml:ids (the zoom view must not clash with the main score)
+  // opts.noMeter:  hide the time signature
   function toMEI(score, opts = {}) {
     const prefix = opts.idPrefix || '';
     const only = opts.measures;
     const fifths = score.key;
+    const cap = measureTicks(score);
     const keySig = fifths === 0 ? '0' : Math.abs(fifths) + (fifths > 0 ? 's' : 'f');
     const showMeter = !opts.noMeter && (!only || only[0] === 0);
     let out = '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -152,47 +194,56 @@
       out += `<staffDef n="${k + 1}" lines="5">${label}<clef shape="${st.clef}" line="${st.line}"/></staffDef>`;
     });
     out += '</staffGrp></scoreDef><section>';
+
     score.measures.forEach((m, mi) => {
       if (only && !only.includes(mi)) return;
       out += `<measure n="${mi + 1}" xml:id="${prefix}m${mi}">`;
       voices.forEach((s, k) => {
-        const events = m.staves[s];
-        out += `<staff n="${k + 1}" xml:id="${prefix}st${mi}_${s}"><layer n="1">`;
-        const state = {};   // accidentals in force in this bar: "F4" -> alter
-        const inForce = (step, oct) => {
-          const k = step + oct;
-          return k in state ? state[k] : keyAlter(step, fifths);
-        };
-        for (const ev of events) {
-          const dots = ev.dots ? ` dots="${ev.dots}"` : '';
-          if (ev.rest) {
-            out += `<rest xml:id="${prefix}${ev.id}" dur="${ev.dur}"${dots}/>`;
-            continue;
-          }
-          let acc = '';
-          if (ev.alter === inForce(ev.step, ev.oct)) {
-            if (ev.alter) acc = ` accid.ges="${ACC[ev.alter]}"`;
-          } else {
-            acc = ` accid="${ACC[ev.alter]}"`;
-            state[ev.step + ev.oct] = ev.alter;
-          }
-          out += `<note xml:id="${prefix}${ev.id}" pname="${ev.step.toLowerCase()}" oct="${ev.oct}" dur="${ev.dur}"${dots}${acc}/>`;
+        const notes = m.staves[s];
+        out += `<staff n="${k + 1}" xml:id="${prefix}st${mi}_${s}">`;
+        // accidentals: walk the bar in time order across layers
+        const state = {};
+        const accOf = {};
+        for (const n of [...notes].sort((a, b) => a.start - b.start || midiOf(a) - midiOf(b))) {
+          const key = n.step + n.oct;
+          const inForce = key in state ? state[key] : keyAlter(n.step, fifths);
+          if (n.alter === inForce) accOf[n.id] = n.alter ? ` accid.ges="${ACC[n.alter]}"` : '';
+          else { accOf[n.id] = ` accid="${ACC[n.alter]}"`; state[key] = n.alter; }
         }
-        out += '</layer></staff>';
+        const layers = layersFor(notes);
+        if (!layers.length) layers.push({ end: 0, items: [] });
+        layers.forEach((L, li) => {
+          out += `<layer n="${li + 1}">`;
+          let pos = 0, gap = 0;
+          const fill = to => {
+            for (const d of durationsFor(to - pos)) {
+              const dots = d.dots ? ` dots="1"` : '';
+              out += li === 0
+                ? `<rest xml:id="${prefix}r${mi}_${s}_${gap++}" dur="${d.dur}"${dots}/>`
+                : `<space dur="${d.dur}"${dots}/>`;
+            }
+            pos = to;
+          };
+          for (const g of L.items) {
+            if (g.start > pos) fill(g.start);
+            const dots = g.dots ? ` dots="1"` : '';
+            const noteXml = (n, withDur) =>
+              `<note xml:id="${prefix}${n.id}" pname="${n.step.toLowerCase()}" oct="${n.oct}"` +
+              (withDur ? ` dur="${g.dur}"${dots}` : '') + `${accOf[n.id]}/>`;
+            if (g.notes.length === 1) out += noteXml(g.notes[0], true);
+            else out += `<chord xml:id="${prefix}c${g.notes[0].id}" dur="${g.dur}"${dots}>${g.notes.map(n => noteXml(n, false)).join('')}</chord>`;
+            pos = g.start + g.len;
+          }
+          if (pos < cap) fill(cap);
+          out += '</layer>';
+        });
+        out += '</staff>';
       });
       out += '</measure>';
     });
     out += '</section></score></mdiv></body></music></mei>';
     return out;
   }
-
-  function abbr(name) {
-    const w = String(name).trim();
-    return w.length <= 4 ? w : w.slice(0, 3) + '.';
-  }
-
-  const isPianoPair = score => score.staves.length === 2 &&
-    score.staves[0].clef === 'G' && score.staves[1].clef === 'F';
 
   // ---------------- Voices ----------------
   const CLEFS = { G: { clef: 'G', line: 2 }, F: { clef: 'F', line: 4 } };
@@ -215,7 +266,7 @@
     const sc = clone(score);
     const p = preset || nextVoicePreset(sc);
     sc.staves.push({ name: p.name, ...CLEFS[p.clef], muted: false });
-    sc.measures.forEach(m => m.staves.push(restsFor(measureTicks(sc))));
+    sc.measures.forEach(m => m.staves.push([]));
     return { score: sc, voice: sc.staves.length - 1 };
   }
 
@@ -246,188 +297,233 @@
     return { score: sc };
   }
 
-  // Older saved scores (before voices) -> current shape.
+  // Saved scores from earlier versions -> current shape.
   function normalize(score) {
-    if (!score || !Array.isArray(score.staves)) return score;
+    if (!score || !Array.isArray(score.staves) || !Array.isArray(score.measures)) return score;
     score.staves.forEach((st, i) => {
       if (!st.name) st.name = st.label === 'Treble' ? 'Melody' : (st.label || 'Voice ' + (i + 1));
       delete st.label;
       if (st.muted === undefined) st.muted = false;
     });
+    if (score.format !== 2) {
+      // format 1: bars were sequences of notes AND rests -> independent notes
+      score.measures.forEach(m => {
+        m.staves = m.staves.map(evs => {
+          let t = 0;
+          const notes = [];
+          for (const ev of evs) {
+            if (!ev.rest) notes.push({ id: ev.id, start: t, dur: ev.dur, dots: ev.dots ? 1 : 0, step: ev.step, oct: ev.oct, alter: ev.alter });
+            t += ticks(ev);
+          }
+          return sortBar(notes);
+        });
+      });
+      score.format = 2;
+    }
     return score;
   }
 
   // ---------------- Lookup ----------------
-  // id -> { m, s, i }
+  // note id -> { m, s, i }
   function indexIds(score) {
     const map = new Map();
-    score.measures.forEach((m, mi) => m.staves.forEach((evs, s) =>
-      evs.forEach((ev, i) => map.set(ev.id, { m: mi, s, i }))));
+    score.measures.forEach((m, mi) => m.staves.forEach((notes, s) =>
+      notes.forEach((n, i) => map.set(n.id, { m: mi, s, i }))));
     return map;
   }
 
-  const get = (score, sel) => score.measures[sel.m].staves[sel.s][sel.i];
+  // The selected note, or undefined for an empty-spot selection.
+  const get = (score, sel) => sel && sel.i >= 0 ? score.measures[sel.m].staves[sel.s][sel.i] : undefined;
+
+  const selOfId = (score, id, fallback) => indexIds(score).get(id) || fallback;
 
   function clampSel(score, sel) {
     const m = Math.min(Math.max(0, sel.m), score.measures.length - 1);
     const s = Math.min(Math.max(0, sel.s), score.staves.length - 1);
-    const evs = score.measures[m].staves[s];
-    return { m, s, i: Math.min(Math.max(0, sel.i), evs.length - 1) };
+    const notes = score.measures[m].staves[s];
+    if (!notes.length) return { m, s, i: -1, t: Math.min(sel.t || 0, measureTicks(score) - 1) };
+    if (sel.i < 0) return { m, s, i: -1, t: sel.t || 0 };
+    return { m, s, i: Math.min(sel.i, notes.length - 1) };
   }
 
-  // Next/previous event on the same staff, crossing bar lines.
+  // Position (ticks in bar) of the selection: note start, or the cursor.
+  const selTime = (score, sel) => { const n = get(score, sel); return n ? n.start : (sel.t || 0); };
+
+  // Next/previous note on the same voice, crossing bar lines. An empty bar
+  // is a stop of its own (so notes can be added there).
   function step(score, sel, dir) {
     let { m, s, i } = sel;
-    i += dir;
-    if (i < 0) {
-      if (m === 0) return sel;
-      m--; i = score.measures[m].staves[s].length - 1;
-    } else if (i >= score.measures[m].staves[s].length) {
-      if (m === score.measures.length - 1) return sel;
-      m++; i = 0;
+    const notesAt = mm => score.measures[mm].staves[s];
+    if (i >= 0) {
+      i += dir;
+      if (i >= 0 && i < notesAt(m).length) return { m, s, i };
     }
-    return { m, s, i };
+    m += dir;
+    if (m < 0 || m >= score.measures.length) return sel;
+    const n = notesAt(m).length;
+    if (!n) return { m, s, i: -1, t: 0 };
+    return { m, s, i: dir > 0 ? 0 : n - 1 };
   }
 
-  // Same moment in time on another staff.
+  // Nearest note in time on another voice (same bar).
   function switchStaff(score, sel, s) {
-    const evs = score.measures[sel.m].staves[sel.s];
-    let t = 0;
-    for (let k = 0; k < sel.i; k++) t += ticks(evs[k]);
+    const t = selTime(score, sel);
     const other = score.measures[sel.m].staves[s];
-    let pos = 0, best = 0;
-    for (let k = 0; k < other.length; k++) {
-      if (pos <= t) best = k;
-      pos += ticks(other[k]);
-    }
+    if (!other.length) return { m: sel.m, s, i: -1, t };
+    let best = 0;
+    other.forEach((n, k) => { if (Math.abs(n.start - t) < Math.abs(other[best].start - t)) best = k; });
     return { m: sel.m, s, i: best };
   }
 
   // ---------------- Edits (each returns { score, sel } or { error }) ----------------
-  function setPitch(score, sel, step_, oct, alter) {
+  // Apply fn to a copy of the selected note, keep the bar sorted, and
+  // keep the selection on that same note.
+  function editNote(score, sel, fn) {
     const sc = clone(score);
-    const ev = get(sc, sel);
-    Object.assign(ev, { rest: false, step: step_, oct, alter });
-    return { score: sc, sel };
+    const notes = sc.measures[sel.m].staves[sel.s];
+    const n = notes[sel.i];
+    if (!n) return { error: 'Select a note first' };
+    const err = fn(n, sc);
+    if (err) return { error: err };
+    sortBar(notes);
+    return { score: sc, sel: { m: sel.m, s: sel.s, i: notes.indexOf(n) } };
+  }
+
+  function setPitch(score, sel, step_, oct, alter) {
+    return editNote(score, sel, n => { Object.assign(n, { step: step_, oct, alter }); });
   }
 
   function setMidi(score, sel, midi) {
     const p = spell(midi, score.key);
+    if (sel.i < 0) return addNoteAt(score, sel, selTime(score, sel), 4, 0, p);
     return setPitch(score, sel, p.step, p.oct, p.alter);
   }
 
-  // Default pitch when a rest becomes a note: the nearest earlier note on
-  // the same staff, else the staff's middle line.
+  // Default pitch for a new note: the nearest earlier note on the same
+  // voice, else the middle line of its clef.
   function defaultPitch(score, sel) {
-    let cur = sel;
-    for (let n = 0; n < 200; n++) {
-      const prev = step(score, cur, -1);
-      if (prev === cur || (prev.m === cur.m && prev.i === cur.i)) break;
-      const ev = get(score, prev);
-      if (!ev.rest) return { step: ev.step, oct: ev.oct, alter: ev.alter };
-      cur = prev;
+    const t = selTime(score, sel);
+    for (let m = sel.m; m >= 0; m--) {
+      const notes = score.measures[m].staves[sel.s].filter(n => m < sel.m || n.start <= t);
+      if (notes.length) { const n = notes[notes.length - 1]; return { step: n.step, oct: n.oct, alter: n.alter }; }
     }
     return score.staves[sel.s].clef === 'F'
       ? { step: 'D', oct: 3, alter: keyAlter('D', score.key) }
       : { step: 'B', oct: 4, alter: keyAlter('B', score.key) };
   }
 
-  function toNote(score, sel) {
-    const ev = get(score, sel);
-    if (!ev.rest) return { score, sel };
-    const p = defaultPitch(score, sel);
-    return setPitch(score, sel, p.step, p.oct, p.alter);
-  }
-
-  function toRest(score, sel) {
+  function addNoteAt(score, sel, start, dur, dots, pitch) {
+    const cap = measureTicks(score);
+    const len = (TPW / dur) * (dots ? 1.5 : 1);
     const sc = clone(score);
-    const ev = get(sc, sel);
-    ev.rest = true;
-    delete ev.step; delete ev.oct; delete ev.alter;
-    return { score: sc, sel };
+    let m = sel.m;
+    if (start + len > cap) {
+      // doesn't fit after the selected note: start of the next bar
+      m++; start = 0;
+      if (len > cap) return { error: "That length doesn't fit in a bar" };
+    }
+    while (m >= sc.measures.length) sc.measures.push(emptyMeasure(sc));
+    const p = pitch || defaultPitch(score, sel);
+    const n = mkNote(start, dur, dots, p.step, p.oct, p.alter);
+    const notes = sc.measures[m].staves[sel.s];
+    notes.push(n);
+    sortBar(notes);
+    return { score: sc, sel: { m, s: sel.s, i: notes.indexOf(n) } };
   }
 
-  // Move one staff position (diatonic step) up or down.
-  function nudge(score, sel, dir) {
-    const ev = get(score, sel);
-    if (ev.rest) return toNote(score, sel);
-    let idx = STEPS.indexOf(ev.step) + dir, oct = ev.oct;
-    if (idx > 6) { idx = 0; oct++; }
-    if (idx < 0) { idx = 6; oct--; }
-    if (oct < 0 || oct > 8) return { score, sel };
-    const st = STEPS[idx];
-    return setPitch(score, sel, st, oct, keyAlter(st, score.key));
+  // "+ Note": right after the selected note (same length and pitch), or at
+  // the cursor of an empty spot.
+  function addNoteAfter(score, sel) {
+    const n = get(score, sel);
+    if (!n) return addNoteAt(score, sel, sel.t || 0, 4, 0);
+    return addNoteAt(score, sel, n.start + ticks(n), n.dur, n.dots, { step: n.step, oct: n.oct, alter: n.alter });
   }
 
-  // Move a note `steps` staff positions from where it is now (used while
-  // dragging). A rest becomes a note at the default pitch first.
-  function shiftPitch(score, sel, steps) {
-    const ev = get(score, sel);
-    const p = ev.rest ? defaultPitch(score, sel) : ev;
-    if (!ev.rest && !steps) return { score, sel };
-    let idx = STEPS.indexOf(p.step) + steps;
-    let oct = p.oct + Math.floor(idx / 7);
+  // "+ Chord": a third above the selected note, same time and length.
+  function addChordNote(score, sel) {
+    const n = get(score, sel);
+    if (!n) return addNoteAfter(score, sel);
+    const p = shifted(n, 2, score.key);
+    return addNoteAt(score, sel, n.start, n.dur, n.dots, p);
+  }
+
+  function deleteNote(score, sel) {
+    const n = get(score, sel);
+    if (!n) return { error: 'Select a note first' };
+    const sc = clone(score);
+    const notes = sc.measures[sel.m].staves[sel.s];
+    notes.splice(sel.i, 1);
+    if (!notes.length) return { score: sc, sel: { m: sel.m, s: sel.s, i: -1, t: n.start } };
+    return { score: sc, sel: { m: sel.m, s: sel.s, i: Math.min(sel.i, notes.length - 1) } };
+  }
+
+  // Pitch `steps` staff positions away (diatonic, following the key).
+  function shifted(n, steps, fifths) {
+    let idx = STEPS.indexOf(n.step) + steps;
+    let oct = n.oct + Math.floor(idx / 7);
     idx = ((idx % 7) + 7) % 7;
     if (oct < 0) { oct = 0; idx = 0; }
     if (oct > 8) { oct = 8; idx = 0; }
     const st = STEPS[idx];
-    // Keep a written accidental only when the note didn't move.
-    const alter = steps ? keyAlter(st, score.key) : p.alter;
-    return setPitch(score, sel, st, oct, alter);
+    return { step: st, oct, alter: steps ? keyAlter(st, fifths) : n.alter };
   }
 
-  // Swap an event with its neighbour in the bar (dir -1 earlier, +1 later).
-  function swapEvent(score, sel, dir) {
-    const evs = score.measures[sel.m].staves[sel.s];
-    const j = sel.i + dir;
-    if (j < 0 || j >= evs.length) return { score, sel };
-    const sc = clone(score);
-    const list = sc.measures[sel.m].staves[sel.s];
-    const t = list[sel.i]; list[sel.i] = list[j]; list[j] = t;
-    return { score: sc, sel: { ...sel, i: j } };
+  function shiftPitch(score, sel, steps) {
+    const n = get(score, sel);
+    if (!n) return { error: 'Select a note first' };
+    if (!steps) return { score, sel };
+    const p = shifted(n, steps, score.key);
+    return setPitch(score, sel, p.step, p.oct, p.alter);
   }
+
+  function nudge(score, sel, dir) { return shiftPitch(score, sel, dir); }
 
   function setAccidental(score, sel, alter) {
-    const ev = get(score, sel);
-    if (ev.rest) return { error: 'Choose a note first (this is a rest)' };
-    return setPitch(score, sel, ev.step, ev.oct, alter);
+    const n = get(score, sel);
+    if (!n) return { error: 'Select a note first' };
+    return setPitch(score, sel, n.step, n.oct, alter);
   }
 
-  // Overwrite-style duration change: the bar always stays full.
-  // Shorter -> the gap after the note is filled with rests.
-  // Longer  -> the note takes over the time of the following events.
+  // Changing a note's length never touches other notes.
   function setDuration(score, sel, dur, dots) {
-    const sc = clone(score);
-    const evs = sc.measures[sel.m].staves[sel.s];
-    const cur = evs[sel.i];
-    const newT = (TPW / dur) * (dots ? 1.5 : 1);
-    const starts = [];
-    let pos = 0;
-    for (const ev of evs) { starts.push(pos); pos += ticks(ev); }
-    const cap = measureTicks(sc);
-    const start = starts[sel.i];
-    if (start + newT > cap) return { error: "That length doesn't fit in this bar" };
-    cur.dur = dur; cur.dots = dots ? 1 : 0;
-    const cutoff = start + newT;
-    const out = evs.slice(0, sel.i);
-    out.push(cur);
-    pos = cutoff;
-    for (let j = sel.i + 1; j < evs.length; j++) {
-      const s = starts[j], e = s + ticks(evs[j]);
-      if (e <= cutoff) continue;                          // swallowed
-      if (s < cutoff) { out.push(...restsFor(e - cutoff)); pos = e; continue; }  // cut in two
-      if (s > pos) out.push(...restsFor(s - pos));
-      out.push(evs[j]); pos = e;
+    const cap = measureTicks(score);
+    return editNote(score, sel, n => {
+      const len = (TPW / dur) * (dots ? 1.5 : 1);
+      if (n.start + len > cap) return "That length doesn't fit in this bar";
+      n.dur = dur; n.dots = dots ? 1 : 0;
+    });
+  }
+
+  // Free move: `steps` staff positions up/down and `dt` ticks in time
+  // (may cross bar lines). The note keeps its length; it stays inside a bar.
+  function moveNote(score, sel, steps, dt) {
+    const n = get(score, sel);
+    if (!n) return { error: 'Select a note first' };
+    const cap = measureTicks(score);
+    const len = ticks(n);
+    let abs = sel.m * cap + n.start + dt;
+    abs = Math.max(0, Math.min(abs, score.measures.length * cap - len));
+    let m = Math.floor(abs / cap);
+    let start = abs - m * cap;
+    if (start + len > cap) {
+      // would straddle a bar line: snap to whichever bar holds most of it
+      if (start + len / 2 > cap && m + 1 < score.measures.length) { m++; start = 0; } else start = cap - len;
     }
-    if (pos < cap) out.push(...restsFor(cap - pos));
-    sc.measures[sel.m].staves[sel.s] = out;
-    return { score: sc, sel };
+    const p = shifted(n, steps, score.key);
+    const sc = clone(score);
+    const src = sc.measures[sel.m].staves[sel.s];
+    const moved = { ...src[sel.i], ...p, start };
+    src.splice(sel.i, 1);
+    const dst = sc.measures[m].staves[sel.s];
+    dst.push(moved);
+    sortBar(dst);
+    return { score: sc, sel: { m, s: sel.s, i: dst.indexOf(moved) } };
   }
 
   function addMeasureAfter(score, sel) {
     const sc = clone(score);
     sc.measures.splice(sel.m + 1, 0, emptyMeasure(sc));
-    return { score: sc, sel: { m: sel.m + 1, s: sel.s, i: 0 } };
+    return { score: sc, sel: { m: sel.m + 1, s: sel.s, i: -1, t: 0 } };
   }
 
   function deleteMeasure(score, sel) {
@@ -437,143 +533,117 @@
     return { score: sc, sel: clampSel(sc, { m: sel.m, s: sel.s, i: 0 }) };
   }
 
-  // ---------------- Copy / motifs ----------------
   function duplicateMeasure(score, sel) {
     const sc = clone(score);
     const copy = clone(sc.measures[sel.m]);
-    copy.staves.forEach(evs => evs.forEach(e => { e.id = newId(); }));
+    copy.staves.forEach(notes => notes.forEach(n => { n.id = newId(); }));
     sc.measures.splice(sel.m + 1, 0, copy);
-    return { score: sc, sel: { ...sel, m: sel.m + 1 } };
+    return { score: sc, sel: clampSel(sc, { ...sel, m: sel.m + 1 }) };
   }
 
-  // All events of one voice on an absolute timeline (ticks from the start).
-  function absEvents(score, s) {
-    const cap = measureTicks(score);
-    const out = [];
-    score.measures.forEach((m, mi) => {
-      let t = mi * cap;
-      m.staves[s].forEach((ev, i) => {
-        const len = ticks(ev);
-        out.push({ m: mi, i, start: t, end: t + len, ev });
-        t += len;
-      });
-    });
-    return out;
-  }
+  // ---------------- Motifs ----------------
+  const stripNote = n => ({ dur: n.dur, dots: n.dots, step: n.step, oct: n.oct, alter: n.alter });
 
-  const stripEv = ev => ev.rest
-    ? { rest: true, dur: ev.dur, dots: ev.dots }
-    : { rest: false, dur: ev.dur, dots: ev.dots, step: ev.step, oct: ev.oct, alter: ev.alter };
-
-  // Picked event ids -> a motif. For each voice with picked events, the
-  // motif keeps everything from its first to its last picked event (so the
-  // rhythm, including rests in between, is preserved), and remembers where
-  // that voice starts relative to the earliest voice.
+  // Picked note ids -> a motif: the notes with their times relative to the
+  // earliest one, per voice (top picked voice = 0).
   function extractMotif(score, ids) {
-    const byVoice = [];
-    score.staves.forEach((v, s) => {
-      const picked = absEvents(score, s).filter(e => ids.has(e.ev.id));
-      if (picked.length) byVoice.push({ s, picked });
-    });
-    if (!byVoice.length) return { error: 'Nothing selected' };
-    const t0 = Math.min(...byVoice.map(v => v.picked[0].start));
-    const top = byVoice[0].s;
-    const voices = byVoice.map(({ s, picked }) => {
-      const a = picked[0].start, b = picked[picked.length - 1].end;
-      const events = absEvents(score, s).filter(e => e.start >= a && e.end <= b).map(e => stripEv(e.ev));
-      return { rel: s - top, offset: a - t0, clef: score.staves[s].clef, name: score.staves[s].name, events };
-    });
-    const length = Math.max(...voices.map(v => v.offset + v.events.reduce((x, e) => x + ticks(e), 0)));
-    const notes = voices.reduce((n, v) => n + v.events.filter(e => !e.rest).length, 0);
-    return { motif: { key: score.key, meter: { ...score.meter }, voices, length, notes } };
-  }
-
-  // Overwrite part of one bar: `items` = [{ pos, ev }] contiguous from
-  // items[0].pos. What was there before becomes the new events; notes
-  // that were only partly covered leave rests behind.
-  function replaceRange(evs, items) {
-    const from = items[0].pos;
-    const lastIt = items[items.length - 1];
-    const to = lastIt.pos + ticks(lastIt.ev);
-    const before = [], after = [];
-    let pos = 0;
-    for (const ev of evs) {
-      const s = pos, e = pos + ticks(ev);
-      pos = e;
-      if (e <= from) before.push(ev);
-      else if (s < from) { before.push(...restsFor(from - s)); if (e > to) after.push(...restsFor(e - to)); }
-      else if (s >= to) after.push(ev);
-      else if (e > to) after.push(...restsFor(e - to));
+    const cap = measureTicks(score);
+    const picked = [];
+    score.measures.forEach((m, mi) => m.staves.forEach((notes, s) => notes.forEach(n => {
+      if (ids.has(n.id)) picked.push({ s, abs: mi * cap + n.start, n });
+    })));
+    if (!picked.length) return { error: 'Nothing selected' };
+    const t0 = Math.min(...picked.map(p => p.abs));
+    const top = Math.min(...picked.map(p => p.s));
+    const voices = [];
+    for (const p of picked) {
+      const rel = p.s - top;
+      let v = voices.find(x => x.rel === rel);
+      if (!v) { v = { rel, clef: score.staves[p.s].clef, name: score.staves[p.s].name, notes: [] }; voices.push(v); }
+      v.notes.push({ at: p.abs - t0, ...stripNote(p.n) });
     }
-    return [...before, ...items.map(it => it.ev), ...after];
+    voices.sort((a, b) => a.rel - b.rel);
+    const length = Math.max(...picked.map(p => p.abs - t0 + ticks(p.n)));
+    return { motif: { format: 2, key: score.key, meter: { ...score.meter }, voices, length, notes: picked.length } };
   }
 
-  // Paste a motif with its top voice at the selected event.
+  // Older bank entries (format 1: sequences with rests) -> format 2.
+  function normalizeMotif(motif) {
+    if (motif.format === 2) return motif;
+    const voices = motif.voices.map(v => {
+      let t = v.offset || 0;
+      const notes = [];
+      for (const e of v.events) {
+        if (!e.rest) notes.push({ at: t, dur: e.dur, dots: e.dots, step: e.step, oct: e.oct, alter: e.alter });
+        t += ticks(e);
+      }
+      return { rel: v.rel, clef: v.clef, name: v.name, notes };
+    });
+    return { ...motif, format: 2, voices };
+  }
+
+  // Paste: the motif's notes are ADDED from the selected note/spot on
+  // (top motif voice -> selected voice). Existing notes are not touched.
   function pasteMotif(score, sel, motif) {
+    motif = normalizeMotif(motif);
     const maxRel = Math.max(...motif.voices.map(v => v.rel));
     if (sel.s + maxRel >= score.staves.length) {
       return { error: `This motif needs ${maxRel + 1} voices from here down` };
     }
     const cap = measureTicks(score);
     const sc = clone(score);
-    const T = absEvents(sc, sel.s).find(e => e.m === sel.m && e.i === sel.i).start;
+    const T = sel.m * cap + selTime(score, sel);
     while (sc.measures.length * cap < T + motif.length) sc.measures.push(emptyMeasure(sc));
+    let firstId = null;
     for (const v of motif.voices) {
-      const s = sel.s + v.rel;
-      let t = T + v.offset;
-      const perBar = new Map();
-      for (const e of v.events) {
-        const len = ticks(e);
-        const m = Math.floor(t / cap), pos = t - m * cap;
-        if (pos + len > cap) return { error: "Here a note would cross a bar line — try pasting on a beat that lines up" };
-        if (!perBar.has(m)) perBar.set(m, []);
-        perBar.get(m).push({ pos, ev: { ...clone(e), id: newId() } });
-        t += len;
+      for (const x of v.notes) {
+        const abs = T + x.at, m = Math.floor(abs / cap), start = abs - m * cap;
+        if (start + ticks(x) > cap) return { error: 'Here a note would cross a bar line — try pasting on a beat that lines up' };
+        const n = mkNote(start, x.dur, x.dots, x.step, x.oct, x.alter);
+        if (v.rel === 0 && (firstId === null || x.at === 0)) firstId = firstId || n.id;
+        sc.measures[m].staves[sel.s + v.rel].push(n);
       }
-      for (const [m, items] of perBar) sc.measures[m].staves[s] = replaceRange(sc.measures[m].staves[s], items);
     }
-    // select the first pasted event of the target voice
-    const first = absEvents(sc, sel.s).find(e => e.start >= T);
-    return { score: sc, sel: first ? { m: first.m, s: sel.s, i: first.i } : sel };
+    sc.measures.forEach(m => m.staves.forEach(sortBar));
+    return { score: sc, sel: firstId ? selOfId(sc, firstId, sel) : sel };
   }
 
-  // Turn picked events into rests.
   function clearEvents(score, ids) {
     const sc = clone(score);
-    sc.measures.forEach(m => m.staves.forEach(evs => evs.forEach(ev => {
-      if (ids.has(ev.id) && !ev.rest) { ev.rest = true; delete ev.step; delete ev.oct; delete ev.alter; }
-    })));
+    sc.measures.forEach(m => { m.staves = m.staves.map(notes => notes.filter(n => !ids.has(n.id))); });
     return { score: sc };
   }
 
   // A small stand-alone score for previewing a motif.
   function motifPreviewScore(motif) {
+    motif = normalizeMotif(motif);
+    const cap = Math.max(motif.length, 1);
+    const unit = 4, count = Math.ceil(cap / 16);
     return {
-      title: '', composer: '', tempo: 120, key: motif.key, meter: motif.meter,
+      format: 2, title: '', composer: '', tempo: 120, key: motif.key, meter: { count, unit },
       staves: motif.voices.map(v => ({ name: v.name, clef: v.clef, line: v.clef === 'F' ? 4 : 2, muted: false })),
-      measures: [{ staves: motif.voices.map(v => {
-        const used = v.offset + v.events.reduce((x, e) => x + ticks(e), 0);
-        return [...restsFor(v.offset), ...v.events.map(e => ({ ...e, id: newId() })), ...restsFor(motif.length - used)];
-      }) }],
+      measures: [{ staves: motif.voices.map(v => sortBar(v.notes.map(x => mkNote(x.at, x.dur, x.dots, x.step, x.oct, x.alter)))) }],
     };
   }
 
   // Sanity check used when loading saved data.
   function isValid(score) {
     try {
-      if (!score || !Array.isArray(score.measures) || !score.measures.length) return false;
+      if (!score || score.format !== 2 || !Array.isArray(score.measures) || !score.measures.length) return false;
       const cap = measureTicks(score);
       return score.measures.every(m => m.staves.length === score.staves.length &&
-        m.staves.every(evs => evs.length && evs.reduce((a, ev) => a + ticks(ev), 0) === cap));
+        m.staves.every(notes => notes.every(n => VALID_DUR.has(n.dur + '/' + (n.dots ? 1 : 0)) &&
+          n.start >= 0 && n.start + ticks(n) <= cap && STEP_SEMI[n.step] !== undefined)));
     } catch (e) { return false; }
   }
 
   global.ScoreModel = {
-    TPW, STEPS, ticks, measureTicks, keyAlter, midiOf, spell, restsFor,
-    sampleScore, emptyMeasure, toMEI, indexIds, get, clampSel, step, switchStaff,
-    setPitch, setMidi, toNote, toRest, nudge, setAccidental, setDuration,
-    addMeasureAfter, deleteMeasure, isValid, clone,
-    shiftPitch, swapEvent, duplicateMeasure, extractMotif, pasteMotif, clearEvents, motifPreviewScore,
+    TPW, STEPS, ticks, measureTicks, keyAlter, midiOf, spell, durationsFor, layersFor,
+    sampleScore, emptyMeasure, toMEI, indexIds, get, selTime, clampSel, step, switchStaff,
+    setPitch, setMidi, nudge, shiftPitch, setAccidental, setDuration, moveNote,
+    addNoteAt, addNoteAfter, addChordNote, deleteNote,
+    addMeasureAfter, deleteMeasure, duplicateMeasure, isValid, clone,
     addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
+    extractMotif, pasteMotif, clearEvents, motifPreviewScore, normalizeMotif,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
