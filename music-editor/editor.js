@@ -411,14 +411,32 @@
   let handles = [];
   let handlesOn = true;
 
+  // Fixed pages of 5 notes per bar: 1–5, 6–10, … (the last page shows
+  // whatever is left). The page is the one holding the selected note.
   function windowOf(sc, sl) {
     const notes = sc.measures[sl.m].staves[sl.s];
-    if (sl.i >= 0) {
-      if (sl.i < winStart) winStart = sl.i;
-      if (sl.i >= winStart + FAN_N) winStart = sl.i - FAN_N + 1;
-    }
-    winStart = Math.max(0, Math.min(winStart, Math.max(0, notes.length - FAN_N)));
+    winStart = sl.i >= 0 ? Math.floor(sl.i / FAN_N) * FAN_N : 0;
     return notes.slice(winStart, winStart + FAN_N).map((n, k) => ({ n, i: winStart + k }));
+  }
+
+  // ‹ prev / next ›: jump a whole page of 5 notes, crossing bar lines.
+  function page(dir) {
+    if (!sel) return;
+    const notes = score.measures[sel.m].staves[sel.s];
+    const startOfPage = sel.i >= 0 ? Math.floor(sel.i / FAN_N) * FAN_N : 0;
+    if (dir > 0 && sel.i >= 0 && startOfPage + FAN_N < notes.length) {
+      return setSel({ m: sel.m, s: sel.s, i: startOfPage + FAN_N }, { scroll: false });
+    }
+    if (dir < 0 && startOfPage > 0) {
+      return setSel({ m: sel.m, s: sel.s, i: startOfPage - FAN_N }, { scroll: false });
+    }
+    const m = sel.m + dir;
+    if (m < 0 || m >= score.measures.length) { toast(dir > 0 ? 'This is the last bar' : 'This is the first bar'); return; }
+    const n = score.measures[m].staves[sel.s].length;
+    if (!n) return setSel({ m, s: sel.s, i: -1, t: 0 }, { scroll: false });
+    // going back: land on the last page of the previous bar
+    setSel({ m, s: sel.s, i: dir > 0 ? 0 : Math.floor((n - 1) / FAN_N) * FAN_N }, { scroll: false });
+    scrollSelectionIntoView();
   }
 
   function renderTips(sc = score, sl = sel) {
@@ -461,14 +479,19 @@
         top: (cy - R * Math.sin(a) - size / 2) + 'px',
       });
     });
-    // thumb buttons inside the arc, around the corner
-    const place = (id, r, deg) => {
-      const b = $(id), a = deg * Math.PI / 180, sz = 52;
+    // Thumb buttons inside the arc: ＋note in the corner, and a ring with
+    // ‹prev next to handle 1 and next› next to handle 5.
+    const place = (id, r, deg, sz) => {
+      const b = $(id), a = deg * Math.PI / 180;
       Object.assign(b.style, { left: (cx - r * Math.cos(a) - sz / 2) + 'px', top: (cy - r * Math.sin(a) - sz / 2) + 'px', width: sz + 'px', height: sz + 'px' });
     };
-    place('ed-add', 0, 0);
-    place('ed-chord', 76, 62);
-    place('ed-playbar', 76, 12);
+    const ring = Math.min(112, R - size / 2 - 30);
+    const small = Math.min(46, Math.max(40, ring * 0.43 - 2));
+    place('ed-add', 0, 0, 52);
+    place('ed-prev', ring, 6, small);
+    place('ed-playbar', ring, 32, small);
+    place('ed-chord', ring, 58, small);
+    place('ed-next', ring, 84, small);
   }
 
   function updateHandles(sc = score, sl = sel) {
@@ -835,8 +858,8 @@
     wireZoomGestures();
 
     on('ed-close', closePanel);
-    on('ed-prev', () => sel && setSel(M.step(score, sel, -1)));
-    on('ed-next', () => sel && setSel(M.step(score, sel, 1)));
+    on('ed-prev', () => page(-1));
+    on('ed-next', () => page(1));
 
     document.querySelectorAll('#ed-durs [data-dur]').forEach(b =>
       b.addEventListener('click', () => {

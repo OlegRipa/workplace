@@ -82,6 +82,7 @@
     @media (hover: hover) { button:hover:not(:disabled) { background: var(--surface-hover); } }
     button:active:not(:disabled) { background: var(--surface-hover); }
     button:disabled { opacity: 0.5; cursor: default; }
+    button { -webkit-tap-highlight-color: transparent; }
     #status { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
     #status:empty { display: none; }
     #version { color: var(--faint); font-size: 0.8rem; }
@@ -189,6 +190,7 @@
       background: var(--select-bg); border: 2px solid var(--select); color: var(--select);
     }
     #ed-playbar { background: var(--surface); }
+    #ed-prev, #ed-next { background: var(--surface); border-color: var(--border); color: var(--text); font-size: 1.5rem !important; }
     .thumb { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
     .thumb small { font-size: 0.62rem; font-weight: 700; margin-top: 1px; }
     #ed-handles.on { background: var(--select-bg); }
@@ -311,8 +313,6 @@
   <div id="editor" hidden>
     <div class="ed-top">
       <div id="ed-voices" role="tablist" aria-label="Voice"></div>
-      <button id="ed-prev" class="icon-btn" aria-label="Previous note">◀</button>
-      <button id="ed-next" class="icon-btn" aria-label="Next note">▶</button>
       <button id="ed-close" class="icon-btn" aria-label="Close editor">✕</button>
     </div>
     <div id="zoom"><div id="zoom-tips"></div><span id="zoom-badge" hidden></span></div>
@@ -352,6 +352,8 @@
         <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
       </div>
       <div id="fan-hint">swipe here to scroll notes</div>
+      <button id="ed-prev" class="thumb" aria-label="Previous 5 notes">‹<small>prev</small></button>
+      <button id="ed-next" class="thumb" aria-label="Next 5 notes">›<small>next</small></button>
       <button id="ed-add" class="thumb" aria-label="Add a note after this one">＋<small>note</small></button>
       <button id="ed-chord" class="thumb" aria-label="Add a chord note (a third above)">＋<small>chord</small></button>
       <button id="ed-playbar" class="thumb" aria-label="Play this bar of this voice">▶<small>bar</small></button>
@@ -366,7 +368,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v18 · free notes</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v19 · paging</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
