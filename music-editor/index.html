@@ -121,7 +121,7 @@
       border-top: 1px solid var(--border);
       box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
       padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
-      max-height: 72vh; overflow-y: auto;
+      max-height: 84vh; overflow-y: auto;
       display: flex; flex-direction: column; gap: 8px;
     }
     #editor[hidden] { display: none; }
@@ -153,6 +153,39 @@
     }
     #zoom-badge[hidden] { display: none; }
     #kbd-row[hidden] { display: none; }
+
+    /* ---------- Note tooltips + thumb fan ---------- */
+    #zoom-tips { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+    .ztip {
+      position: absolute; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%;
+      color: #111; font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    }
+    .ztip::after {   /* little pointer down to the note */
+      content: ''; position: absolute; bottom: -5px; left: 50%; margin-left: -4px;
+      border: 4px solid transparent; border-top-color: inherit; border-bottom: 0;
+    }
+    #fan { position: relative; height: 240px; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #fan-tools {
+      position: absolute; left: 0; top: 0; width: 120px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    #fan-tools button { height: 54px !important; }
+    #fan-hint { position: absolute; left: 0; bottom: 2px; width: 120px; text-align: center; font-size: 0.72rem; color: var(--faint); pointer-events: none; }
+    .handle {
+      position: absolute; border-radius: 50%; padding: 0 !important; min-width: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05;
+      background: var(--surface); border: 3px solid; touch-action: none;
+      font-size: 0.95rem !important; font-weight: 600;
+    }
+    .handle small { font-size: 0.68rem; font-weight: 700; opacity: 0.85; }
+    .handle.on { box-shadow: 0 0 0 3px var(--select-bg), 0 0 14px var(--select); }
+    .handle.dragging { transform: scale(1.12); }
+    .handle[hidden] { display: none; }
+    body.no-handles .handle, body.no-handles #zoom-tips, body.no-handles #fan-hint { display: none; }
+    body.no-handles #fan { height: auto; }
+    body.no-handles #fan-tools { position: static; width: auto; grid-template-columns: repeat(6, 1fr); }
+    #ed-handles.on { background: var(--select-bg); }
     .kbd-row { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; }
     .kbd-row > div { display: flex; flex-direction: column; gap: 4px; }
     .kbd-row > div > button { flex: 1; height: auto !important; }
@@ -276,7 +309,7 @@
       <button id="ed-next" class="icon-btn" aria-label="Next note">▶</button>
       <button id="ed-close" class="icon-btn" aria-label="Close editor">✕</button>
     </div>
-    <div id="zoom"><span id="zoom-badge" hidden></span></div>
+    <div id="zoom"><div id="zoom-tips"></div><span id="zoom-badge" hidden></span></div>
     <div class="kbd-row" id="kbd-row" hidden>
       <div><button id="oct-down" aria-label="Octave down">−</button></div>
       <div id="kbd"></div>
@@ -290,15 +323,8 @@
       <button data-dur="16" aria-label="Sixteenth note"><svg viewBox="0 0 22 30"><ellipse cx="7" cy="23" rx="6" ry="4.5" transform="rotate(-20 7 23)"/><line x1="12.6" y1="22" x2="12.6" y2="2" stroke-width="2"/><path d="M12.6 2 q1 6 8 10 M12.6 8 q1 6 8 10" fill="none" stroke-width="2.2"/></svg></button>
       <button id="ed-dot" aria-label="Dotted">•</button>
     </div>
-    <div class="grid6">
-      <button id="ed-flat" aria-label="Flat">♭</button>
-      <button id="ed-nat" aria-label="Natural">♮</button>
-      <button id="ed-sharp" aria-label="Sharp">♯</button>
-      <button id="ed-rest">Rest</button>
-      <button id="ed-piano" aria-label="Show piano keyboard" aria-expanded="false">🎹</button>
-      <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
-    </div>
     <div id="ed-more-row" class="grid4" hidden>
+      <button id="ed-handles" aria-pressed="true">✋ Handles</button>
       <button id="ed-up" aria-label="Pitch up">▲</button>
       <button id="ed-down" aria-label="Pitch down">▼</button>
       <button id="ed-playhere" aria-label="Play from here">▶ Here</button>
@@ -307,6 +333,19 @@
       <button id="ed-delbar">− Bar</button>
       <button id="ed-dupbar">⧉ Copy bar</button>
       <button id="ed-bank">📋 Paste</button>
+      <span></span><span></span><span></span>
+    </div>
+    <!-- Thumb zone: tools on the left, 5 big note handles on an arc at the right -->
+    <div id="fan">
+      <div id="fan-tools">
+        <button id="ed-flat" aria-label="Flat">♭</button>
+        <button id="ed-sharp" aria-label="Sharp">♯</button>
+        <button id="ed-nat" aria-label="Natural">♮</button>
+        <button id="ed-rest">Rest</button>
+        <button id="ed-piano" aria-label="Show piano keyboard" aria-expanded="false">🎹</button>
+        <button id="ed-more" aria-label="More actions" aria-expanded="false">⋯</button>
+      </div>
+      <div id="fan-hint">swipe here to scroll notes</div>
     </div>
   </div>
 
@@ -318,7 +357,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v16 · motifs</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v17 · handles</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->

@@ -173,6 +173,8 @@
     zoomEl.insertAdjacentHTML('afterbegin', tkZoom.renderToSVG(1));
     const id = M.get(sc, sl).id;
     document.getElementById('z' + id)?.classList.add('selected');
+    renderTips(sc, sl);
+    updateHandles(sc, sl);
   }
 
   function renderPanel() {
@@ -654,6 +656,181 @@
     });
   }
 
+  // ---------------- Note tooltips + thumb fan ----------------
+  // Up to 5 notes of the zoomed bar get a numbered, coloured tooltip and a
+  // matching big handle on an arc in the right-thumb zone. Drag a handle
+  // up/down for pitch, left/right to move the note in time. Swipe on the
+  // empty fan area to scroll the window of 5 through the notes.
+  const FAN_N = 5;
+  const FAN_COLORS = ['#ff7b72', '#ffb454', '#5ed17e', '#58a6ff', '#c792ea'];
+  const H_PITCH_STEP = 18;   // px per pitch step when dragging a handle
+  let winStart = 0;
+  let handles = [];
+  let handlesOn = true;
+
+  function windowOf(sc, sl) {
+    const evs = sc.measures[sl.m].staves[sl.s];
+    if (sl.i < winStart) winStart = sl.i;
+    if (sl.i >= winStart + FAN_N) winStart = sl.i - FAN_N + 1;
+    winStart = Math.max(0, Math.min(winStart, Math.max(0, evs.length - FAN_N)));
+    return evs.slice(winStart, winStart + FAN_N).map((ev, k) => ({ ev, i: winStart + k }));
+  }
+
+  function renderTips(sc = score, sl = sel) {
+    const box = $('zoom-tips');
+    box.innerHTML = '';
+    if (!handlesOn || !sl) return;
+    const zr = zoomEl.getBoundingClientRect();
+    windowOf(sc, sl).forEach(({ ev }, k) => {
+      const el = document.getElementById('z' + ev.id);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const head = (el.querySelector('.notehead') || el).getBoundingClientRect();
+      const t = document.createElement('div');
+      t.className = 'ztip';
+      t.textContent = k + 1;
+      t.style.background = t.style.borderColor = FAN_COLORS[k];
+      t.style.left = (head.left + head.width / 2 - zr.left) + 'px';
+      t.style.top = Math.max(2, r.top - zr.top - 30) + 'px';
+      box.appendChild(t);
+    });
+  }
+
+  // Arc around the bottom-right corner (the thumb's pivot).
+  function layoutHandles() {
+    const fan = $('fan');
+    const W = fan.clientWidth, H = fan.clientHeight;
+    const R = Math.max(120, Math.min(170, (W - 34 - 28 - 128) / 0.99));
+    const size = Math.min(58, R * 0.349 - 4);
+    const cx = W - 34, cy = H - 34;
+    handles.forEach((h, k) => {
+      const a = (8 + k * 20) * Math.PI / 180;       // 8°…88° from horizontal
+      Object.assign(h.style, {
+        width: size + 'px', height: size + 'px',
+        left: (cx - R * Math.cos(a) - size / 2) + 'px',
+        top: (cy - R * Math.sin(a) - size / 2) + 'px',
+      });
+    });
+  }
+
+  function updateHandles(sc = score, sl = sel) {
+    if (!handles.length || !sl) return;
+    const win = windowOf(sc, sl);
+    handles.forEach((h, k) => {
+      const w = win[k];
+      h.hidden = !w || !handlesOn;
+      if (!w) return;
+      h.dataset.i = w.i;
+      h.innerHTML = `<small>${k + 1}</small>${evName(w.ev)}`;
+      h.style.borderColor = FAN_COLORS[k];
+      h.style.color = FAN_COLORS[k];
+      h.classList.toggle('on', w.i === sl.i);
+    });
+  }
+
+  function setHandlesOn(v) {
+    handlesOn = v;
+    document.body.classList.toggle('no-handles', !v);
+    $('ed-handles').classList.toggle('on', v);
+    $('ed-handles').setAttribute('aria-pressed', v);
+    try { localStorage.setItem('music-editor-handles', v ? '1' : '0'); } catch (e) {}
+    if (sel) { renderTips(); updateHandles(); }
+    if (!panel.hidden) document.body.style.paddingBottom = panel.offsetHeight + 'px';
+  }
+
+  function wireFan() {
+    const fan = $('fan');
+    for (let k = 0; k < FAN_N; k++) {
+      const h = document.createElement('button');
+      h.className = 'handle';
+      h.setAttribute('aria-label', 'Note handle ' + (k + 1));
+      fan.appendChild(h);
+      handles.push(h);
+    }
+    layoutHandles();
+    new ResizeObserver(layoutHandles).observe(fan);
+
+    let hd = null;     // handle drag
+    handles.forEach(h => {
+      h.addEventListener('pointerdown', e => {
+        if (!sel || hd) return;
+        e.preventDefault(); e.stopPropagation();
+        const target = { m: sel.m, s: sel.s, i: +h.dataset.i };
+        if (target.i !== sel.i) setSel(target, { scroll: false });
+        hd = { id: e.pointerId, h, x0: e.clientX, y0: e.clientY, axis: null, base: { score, sel }, draft: null, draftSel: null, last: 0 };
+        try { h.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      h.addEventListener('pointermove', e => {
+        if (!hd || e.pointerId !== hd.id) return;
+        const dx = e.clientX - hd.x0, dy = e.clientY - hd.y0;
+        if (!hd.axis) {
+          if (Math.hypot(dx, dy) < 10) return;
+          hd.axis = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
+          hd.h.classList.add('dragging');
+        }
+        const { score: bs, sel: bsel } = hd.base;
+        if (hd.axis === 'v') {
+          const steps = Math.round(-dy / H_PITCH_STEP);
+          if (steps === hd.last && hd.draft) return;
+          hd.last = steps;
+          const r = M.shiftPitch(bs, bsel, steps);
+          hd.draft = r.score; hd.draftSel = bsel;
+          renderZoom(r.score, bsel);
+          const ev = M.get(r.score, bsel);
+          badge(evName(ev));
+          previewNote(M.midiOf(ev));
+        } else {
+          const len = bs.measures[bsel.m].staves[bsel.s].length;
+          const moves = Math.max(-bsel.i, Math.min(len - 1 - bsel.i, Math.trunc(dx / H_STEP)));
+          if (moves === hd.last && hd.draft) return;
+          hd.last = moves;
+          let r = { score: bs, sel: bsel };
+          for (let k = 0; k < Math.abs(moves); k++) r = M.swapEvent(r.score, r.sel, Math.sign(moves));
+          hd.draft = r.score; hd.draftSel = r.sel;
+          renderZoom(r.score, r.sel);
+          badge(moves ? (moves > 0 ? `→ ${moves}` : `← ${-moves}`) : '');
+        }
+      });
+      const end = e => {
+        if (!hd || e.pointerId !== hd.id) return;
+        const d = hd; hd = null;
+        d.h.classList.remove('dragging');
+        badge('');
+        if (e.type === 'pointercancel') { renderZoom(); return; }
+        if (!d.axis) { preview(); return; }
+        const changed = d.draft && (d.last !== 0 || (d.axis === 'v' && M.get(d.base.score, d.base.sel).rest));
+        if (changed) commit({ score: d.draft, sel: d.draftSel }); else renderZoom();
+      };
+      h.addEventListener('pointerup', end);
+      h.addEventListener('pointercancel', end);
+    });
+
+    // Swipe on the empty fan area: scroll through notes (one per 44 px),
+    // across bar lines; the tooltips and handles follow.
+    let sw = null;
+    fan.addEventListener('pointerdown', e => {
+      if (!sel || e.target.closest('button')) return;
+      sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, done: 0 };
+      try { fan.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    fan.addEventListener('pointermove', e => {
+      if (!sw || e.pointerId !== sw.id) return;
+      // up or left = forward, down or right = back
+      const d = -(e.clientY - sw.y0) - (e.clientX - sw.x0);
+      const want = Math.trunc(d / 44);
+      while (sw.done < want) { const n = M.step(score, sel, 1); if (n === sel) break; sw.done++; setSel(n, { scroll: false }); }
+      while (sw.done > want) { const n = M.step(score, sel, -1); if (n === sel) break; sw.done--; setSel(n, { scroll: false }); }
+    });
+    const swEnd = e => { if (sw && e.pointerId === sw.id) { sw = null; scrollSelectionIntoView(); } };
+    fan.addEventListener('pointerup', swEnd);
+    fan.addEventListener('pointercancel', swEnd);
+
+    let pref = true;
+    try { pref = localStorage.getItem('music-editor-handles') !== '0'; } catch (e) {}
+    setHandlesOn(pref);
+    on('ed-handles', () => setHandlesOn(!handlesOn));
+  }
+
   // ---------------- Wiring ----------------
   function on(id, fn) { $(id).addEventListener('click', fn); }
 
@@ -707,6 +884,7 @@
     on('menu-bank', () => { closeSheets(); openSheet('bank'); renderBank(); });
     on('bank-close', closeSheets);
     wireBoxSelect();
+    wireFan();
     on('ed-delbar', () => sel && commit(M.deleteMeasure(score, sel)));
     on('ed-playhere', () => {
       if (!sel) return;
