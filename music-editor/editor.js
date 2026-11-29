@@ -440,7 +440,7 @@
   }
 
   // The handled notes in the zoomed bar: coloured like their handle, with
-  // the handle number written inside the note head.
+  // the handle number written next to the note in the same colour.
   function renderTips(sc = score, sl = sel) {
     const box = $('zoom-tips');
     box.innerHTML = '';
@@ -451,23 +451,20 @@
       if (!el) return;
       el.classList.add('numbered');
       el.style.setProperty('--nc', FAN_COLORS[k]);
+      // the number sits just left of the note (left of its accidental, if
+      // any), at the height of the note head, in the note's colour
       const head = headRect(el);
+      // (only accidentals that are drawn: implied ones have an empty box)
+      const accLefts = [...el.querySelectorAll('.accid')].map(a => a.getBoundingClientRect())
+        .filter(r => r.width > 0 && r.height > 0 && Math.abs(r.left - head.left) < head.width * 3).map(r => r.left);
+      const left = Math.min(head.left, ...accLefts);
       const t = document.createElement('div');
       t.className = 'znum';
       t.textContent = k + 1;
-      // filled heads: dark number on the colour; hollow (half/whole) heads:
-      // a slightly smaller number in the notation colour, inside the ring
-      const hollow = n.dur <= 2;
-      t.style.color = hollow ? 'var(--ink)' : '#111';
-      t.style.fontSize = Math.max(8, Math.round(head.height * (hollow ? 0.62 : 0.78))) + 'px';
-      if (hollow) {
-        // a small disc hides the staff line inside the ring
-        const d = Math.round(head.height * 0.74);
-        Object.assign(t.style, { width: d + 'px', height: d + 'px', borderRadius: '50%', background: 'var(--bg)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center' });
-      }
-      t.style.left = (head.left + head.width / 2 - zr.left) + 'px';
-      t.style.top = (head.top + head.height / 2 - zr.top + 0.5) + 'px';
+      t.style.color = FAN_COLORS[k];
+      t.style.fontSize = Math.max(12, Math.round(head.height * 1.05)) + 'px';
+      t.style.left = (left - zr.left - 3) + 'px';
+      t.style.top = (head.top + head.height / 2 - zr.top) + 'px';
       box.appendChild(t);
     });
   }

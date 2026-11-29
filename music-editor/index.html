@@ -157,12 +157,13 @@
 
     /* ---------- Note tooltips + thumb fan ---------- */
     #zoom-tips { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-    /* the 5 handled notes: coloured, with their number inside the head */
+    /* the 5 handled notes: coloured, with their number next to them */
     #zoom g.note.numbered, #zoom g.note.numbered * { color: var(--nc); fill: var(--nc); stroke: var(--nc); }
     #zoom g.note.numbered.selected { filter: drop-shadow(0 0 3px var(--nc)) drop-shadow(0 0 6px var(--nc)); }
     .znum {
-      position: absolute; transform: translate(-50%, -50%);
+      position: absolute; transform: translate(-100%, -50%);   /* right edge just left of the note */
       font-weight: 800; line-height: 1; pointer-events: none;
+      text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
       font-family: system-ui, -apple-system, sans-serif;
     }
     #fan { position: relative; height: 240px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -367,7 +368,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v21 · colour notes</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v22 · colour notes</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -1043,8 +1044,8 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=21"></script>
-  <script src="editor.js?v=21"></script>
+  <script src="model.js?v=22"></script>
+  <script src="editor.js?v=22"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;
