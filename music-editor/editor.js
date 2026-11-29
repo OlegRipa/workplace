@@ -439,26 +439,35 @@
     scrollSelectionIntoView();
   }
 
+  // The handled notes in the zoomed bar: coloured like their handle, with
+  // the handle number written inside the note head.
   function renderTips(sc = score, sl = sel) {
     const box = $('zoom-tips');
     box.innerHTML = '';
     if (!handlesOn || !sl) return;
     const zr = zoomEl.getBoundingClientRect();
-    const usedAt = {};
     windowOf(sc, sl).forEach(({ n }, k) => {
       const el = document.getElementById('z' + n.id);
       if (!el) return;
+      el.classList.add('numbered');
+      el.style.setProperty('--nc', FAN_COLORS[k]);
       const head = headRect(el);
-      const chordTop = (el.closest('g.chord') || el).getBoundingClientRect().top;
-      // chord notes share a column: fan their tips out sideways
-      const col = Math.round(head.left);
-      const nth = usedAt[col] = (usedAt[col] || 0) + 1;
       const t = document.createElement('div');
-      t.className = 'ztip';
+      t.className = 'znum';
       t.textContent = k + 1;
-      t.style.background = t.style.borderColor = FAN_COLORS[k];
-      t.style.left = (head.left + head.width / 2 - zr.left + (nth - 1) * 24) + 'px';
-      t.style.top = Math.max(2, Math.min(chordTop, head.top) - zr.top - 30) + 'px';
+      // filled heads: dark number on the colour; hollow (half/whole) heads:
+      // a slightly smaller number in the notation colour, inside the ring
+      const hollow = n.dur <= 2;
+      t.style.color = hollow ? 'var(--ink)' : '#111';
+      t.style.fontSize = Math.max(8, Math.round(head.height * (hollow ? 0.62 : 0.78))) + 'px';
+      if (hollow) {
+        // a small disc hides the staff line inside the ring
+        const d = Math.round(head.height * 0.74);
+        Object.assign(t.style, { width: d + 'px', height: d + 'px', borderRadius: '50%', background: 'var(--bg)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center' });
+      }
+      t.style.left = (head.left + head.width / 2 - zr.left) + 'px';
+      t.style.top = (head.top + head.height / 2 - zr.top + 0.5) + 'px';
       box.appendChild(t);
     });
   }
