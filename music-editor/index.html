@@ -328,6 +328,25 @@
     .g-node { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; border: 2px solid var(--border); }
     .g-node.done { background: var(--g-gold); border-color: var(--g-gold-dark); color: #3a2a00; }
     .g-node.now { border-color: var(--wc); box-shadow: 0 0 10px var(--wc); animation: g-pulse 1.4s infinite; }
+    #g-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; position: sticky; top: -14px; z-index: 2; background: var(--surface); padding: 4px 0 6px; }
+    #g-tabs button { min-width: 0; padding: 0; height: 44px; font-family: var(--g-font); font-weight: 600; font-size: 0.95rem; border-radius: 12px; }
+    #g-tabs button.on { background: linear-gradient(#6cb6ff, #3d8bfd); color: #fff; border-color: transparent; box-shadow: 0 3px 0 #1f5fc4; }
+    #quest-body { display: flex; flex-direction: column; gap: 8px; }
+    .g-lesson { background: var(--bg); border-radius: 12px; padding: 8px 12px; }
+    .g-lesson summary { font-weight: 600; cursor: pointer; }
+    .g-lesson p { margin: 6px 0 2px; color: var(--text); line-height: 1.4; }
+    .g-free { margin: 0; }
+    .g-target { background: var(--select-bg); border: 1px solid var(--select); border-radius: 10px; padding: 8px 10px; }
+    .g-shop { grid-template-columns: repeat(2, 1fr) !important; }
+    .g-prog-line { display: flex; gap: 4px; flex-wrap: wrap; }
+    .g-bar-chord { min-width: 40px; text-align: center; padding: 4px 6px; border-radius: 8px; background: var(--surface-hover); font-weight: 700; cursor: pointer; display: flex; flex-direction: column; line-height: 1.1; }
+    .g-bar-chord small { font-weight: 500; font-size: 0.65rem; color: var(--faint); }
+    .g-bar-chord.empty { opacity: 0.5; }
+    .g-tipcard { border: 2px solid var(--border); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+    .g-tipcard p { margin: 0; color: var(--muted); line-height: 1.35; }
+    .g-tip-head { display: flex; gap: 8px; align-items: center; font-size: 1.02rem; }
+    .g-tipcard .g-btn { min-height: 44px; align-self: flex-start; font-size: 0.98rem; }
+    .g-w-name small { display: block; font-size: 0.72rem; color: var(--faint); font-weight: 500; }
     .g-confetti { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
     .g-confetti i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: g-fall linear forwards; }
     @keyframes g-fall { to { transform: translate(var(--dx), 105vh) rotate(var(--rot)); } }
@@ -416,6 +435,7 @@
   <div id="editor" hidden>
     <div class="ed-top">
       <div id="ed-voices" role="tablist" aria-label="Voice"></div>
+      <button id="ed-tools" class="icon-btn" aria-label="Toolbox">🧰</button>
       <button id="ed-close" class="icon-btn" aria-label="Close editor">✕</button>
     </div>
     <div id="zoom"><div id="zoom-tips"></div><span id="zoom-badge" hidden></span></div>
@@ -466,13 +486,15 @@
   <!-- Menu -->
   <div id="menu" class="sheet" hidden>
     <button id="menu-quest" class="sheet-item">🎮 Song Quest</button>
+    <button id="menu-tools" class="sheet-item">🧰 Toolbox</button>
+    <button id="menu-coach" class="sheet-item">💡 Coach</button>
     <button id="menu-voices" class="sheet-item">Voices…</button>
     <button id="menu-select" class="sheet-item">⬚ Select notes</button>
     <button id="menu-bank" class="sheet-item">📋 Motif bank…</button>
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v23 · song quest</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v24 · theory quest</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -1143,10 +1165,12 @@
       buildTiming();
       render();
       Game.init();
-      document.getElementById('menu-quest').addEventListener('click', () => {
-        document.getElementById('menu').hidden = true;
-        Game.openSheet();
-      });
+      for (const [id, tab] of [['menu-quest', 'quest'], ['menu-tools', 'tools'], ['menu-coach', 'coach']]) {
+        document.getElementById(id).addEventListener('click', () => {
+          document.getElementById('menu').hidden = true;
+          Game.openSheet(tab);
+        });
+      }
       statusEl.textContent = 'Loading piano…';
       loadSamplesForScore().then(() => {
         btnPlayStop.disabled = false;
@@ -1161,9 +1185,10 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=23"></script>
-  <script src="editor.js?v=23"></script>
-  <script src="game.js?v=23"></script>
+  <script src="model.js?v=24"></script>
+  <script src="theory.js?v=24"></script>
+  <script src="editor.js?v=24"></script>
+  <script src="game.js?v=24"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;

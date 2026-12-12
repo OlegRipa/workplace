@@ -733,5 +733,6 @@
     addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
     extractMotif, pasteMotif, clearEvents, motifPreviewScore, normalizeMotif,
     tonicOf, newQuestScore, bassVoiceOf, bassBuddy, harmonizeBar, echoBar,
+    mkNote, sortBar, shifted, newId,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
