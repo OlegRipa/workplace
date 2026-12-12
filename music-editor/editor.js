@@ -128,27 +128,43 @@
 
   const headRect = el => (el.querySelector('.notehead') || el).getBoundingClientRect();
 
-  // Big-finger hit testing on the main score: nearest staff first, then the
-  // nearest note head (also vertically, to tell chord notes apart). Tapping
-  // an empty part of a staff selects that empty spot (beat) instead.
+  // Big-finger hit testing on the main score. First decide WHICH BAR and
+  // VOICE the finger is on, from the boxes of the staves (a tap between the
+  // staff lines hits no drawn shape, so we can't rely on what's under the
+  // finger). Then, inside that bar: the nearest note — or, if the bar is
+  // empty, that empty spot at the beat under the finger.
   function hitTest(x, y) {
-    let best = null, bestD = Infinity;
-    $('score').querySelectorAll('g.note').forEach(el => {
-      const pos = idIndex.get(el.id);
-      if (!pos) return;
-      const sr = (el.closest('g.staff') || el).getBoundingClientRect();
-      const r = headRect(el);
-      const vd = y < sr.top ? sr.top - y : (y > sr.bottom ? y - sr.bottom : 0);
-      const d = vd * 4 + Math.abs(x - (r.left + r.width / 2)) + Math.abs(y - (r.top + r.height / 2)) * 0.25;
-      if (d < bestD) { bestD = d; best = pos; }
+    let target = null, bestD = Infinity;
+    $('score').querySelectorAll('g.staff').forEach(st => {
+      const id = /^st(\d+)_(\d+)$/.exec(st.id);
+      if (!id) return;
+      const r = st.getBoundingClientRect();
+      if (x < r.left - 6 || x > r.right + 6) return;
+      const vd = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+      const d = vd * 4 + Math.abs(y - (r.top + r.bottom) / 2) * 0.2;   // inside two boxes: the closer centre wins
+      if (d < bestD) {
+        bestD = d;
+        // beats start after a clef / key / time signature at the start of a line
+        const sigs = [...st.querySelectorAll('.clef, .keySig, .meterSig')].map(e => e.getBoundingClientRect().right).filter(v => v > 0);
+        target = { m: +id[1], s: +id[2], r, left: sigs.length ? Math.max(...sigs) + 4 : r.left };
+      }
     });
-    // an empty bar of a voice: pick it if the tap is inside that staff
-    const staffEl = document.elementsFromPoint(x, y).map(e => e.closest && e.closest('g.staff')).find(Boolean);
-    if (staffEl) {
-      const m = /^st(\d+)_(\d+)$/.exec(staffEl.id);
-      if (m && !score.measures[+m[1]].staves[+m[2]].length) return { m: +m[1], s: +m[2], i: -1, t: 0 };
+    if (!target || bestD > 400) return null;
+    const notes = score.measures[target.m].staves[target.s];
+    if (!notes.length) {
+      const beats = M.measureTicks(score) / 16;
+      const frac = Math.min(0.999, Math.max(0, (x - target.left) / (target.r.right - target.left)));
+      return { m: target.m, s: target.s, i: -1, t: Math.floor(frac * beats) * 16 };
     }
-    return best;
+    let best = null, nd = Infinity;
+    notes.forEach((n, i) => {
+      const el = document.getElementById(n.id);
+      if (!el) return;
+      const r = headRect(el);
+      const d = Math.abs(x - (r.left + r.width / 2)) + Math.abs(y - (r.top + r.height / 2)) * 0.25;
+      if (d < nd) { nd = d; best = i; }
+    });
+    return { m: target.m, s: target.s, i: best === null ? 0 : best };
   }
 
   // ---------------- Panel ----------------
