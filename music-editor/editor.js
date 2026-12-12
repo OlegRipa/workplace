@@ -75,6 +75,7 @@
     updateHistoryButtons();
     if (sel) { renderPanel(); highlightSelection(); }
     if (!$('voices').hidden) renderVoices();
+    if (window.Game) window.Game.onScoreChanged(score);
   }
 
   // ---------------- Selection ----------------
@@ -976,5 +977,8 @@
     get selection() { return sel; },
     select: setSel,
     undo, redo, closePanel,
+    // used by the game layer: apply an edit result ({ score, sel } or { error })
+    apply: commit,
+    toast,
   };
 })();

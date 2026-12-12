@@ -626,6 +626,93 @@
     };
   }
 
+  // ---------------- Song Quest helpers ----------------
+  // Major-key tonic for a key signature (fifths): letter + alter.
+  function tonicOf(fifths) {
+    const letters = fifths >= 0 ? ['C', 'G', 'D', 'A', 'E', 'B', 'F', 'C'] : ['C', 'F', 'B', 'E', 'A', 'D', 'G', 'C'];
+    const step_ = letters[Math.min(7, Math.abs(fifths))];
+    return { step: step_, alter: keyAlter(step_, fifths) };
+  }
+
+  // An empty 8-bar song for the quest: C major, melody + bass.
+  function newQuestScore(questId) {
+    const sc = {
+      format: 2, questId, title: 'My Song', composer: '', tempo: 100, key: 0,
+      meter: { count: 4, unit: 4 },
+      staves: [
+        { name: 'Melody', clef: 'G', line: 2, muted: false },
+        { name: 'Bass', clef: 'F', line: 4, muted: false },
+      ],
+      measures: [],
+    };
+    for (let k = 0; k < 8; k++) sc.measures.push(emptyMeasure(sc));
+    return sc;
+  }
+
+  // Bass voice = the lowest voice with a bass clef (else the last voice).
+  function bassVoiceOf(score) {
+    for (let s = score.staves.length - 1; s >= 0; s--) if (score.staves[s].clef === 'F') return s;
+    return score.staves.length - 1;
+  }
+
+  // Power-up "Bass Buddy": two half-note roots under bar m that fit the
+  // melody (I, IV or V chord containing the melody note on beats 1 and 3).
+  function bassBuddy(score, m, melody = 0) {
+    const bass = bassVoiceOf(score);
+    if (bass === melody) return { error: 'Add a bass voice first' };
+    const tonic = tonicOf(score.key);
+    const ti = STEPS.indexOf(tonic.step);
+    const degree = st => (STEPS.indexOf(st) - ti + 7) % 7;
+    const mel = score.measures[m].staves[melody];
+    const out = [];
+    for (const t of [0, 32]) {
+      const sounding = mel.filter(n => n.start <= t && n.start + ticks(n) > t);
+      const before = mel.filter(n => n.start <= t);
+      const ref = sounding[sounding.length - 1] || before[before.length - 1] || mel[0];
+      let root = tonic.step;
+      if (ref) {
+        for (const k of [0, 2, 4]) {          // the note as root, third or fifth
+          const cand = STEPS[(STEPS.indexOf(ref.step) - k + 7) % 7];
+          if ([0, 3, 4].includes(degree(cand))) { root = cand; break; }
+        }
+      }
+      const oct = ['A', 'B'].includes(root) ? 2 : 3;
+      out.push(mkNote(t, 2, 0, root, oct, keyAlter(root, score.key)));
+    }
+    const sc = clone(score);
+    sc.measures[m].staves[bass] = sortBar(out);
+    return { score: sc, sel: { m, s: bass, i: 0 } };
+  }
+
+  // Power-up "Harmonizer": every lone note in bar m of voice s gets a
+  // third below, making chords.
+  function harmonizeBar(score, m, s) {
+    const sc = clone(score);
+    const notes = sc.measures[m].staves[s];
+    if (!notes.length) return { error: 'This bar has no notes to harmonize yet' };
+    const extra = [];
+    for (const n of notes) {
+      const partners = notes.filter(o => o !== n && o.start === n.start && o.dur === n.dur && o.dots === n.dots);
+      if (partners.length) continue;
+      const p = shifted(n, -2, sc.key);
+      extra.push(mkNote(n.start, n.dur, n.dots, p.step, p.oct, p.alter));
+    }
+    if (!extra.length) return { error: 'Every note here is already in a chord' };
+    notes.push(...extra);
+    sortBar(notes);
+    return { score: sc, sel: { m, s, i: 0 } };
+  }
+
+  // Power-up "Echo": copy bar m (all voices) into the next bar.
+  function echoBar(score, m) {
+    const sc = clone(score);
+    const copy = clone(sc.measures[m]);
+    copy.staves.forEach(notes => notes.forEach(n => { n.id = newId(); }));
+    if (m + 1 < sc.measures.length) sc.measures[m + 1] = copy;
+    else sc.measures.push(copy);
+    return { score: sc, sel: clampSel(sc, { m: m + 1, s: 0, i: 0 }) };
+  }
+
   // Sanity check used when loading saved data.
   function isValid(score) {
     try {
@@ -645,5 +732,6 @@
     addMeasureAfter, deleteMeasure, duplicateMeasure, isValid, clone,
     addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
     extractMotif, pasteMotif, clearEvents, motifPreviewScore, normalizeMotif,
+    tonicOf, newQuestScore, bassVoiceOf, bassBuddy, harmonizeBar, echoBar,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

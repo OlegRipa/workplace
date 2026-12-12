@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Music Editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- non-blocking: the page (and Play) never waits for the font -->
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#16181d">
   <script>
@@ -249,6 +253,105 @@
     #ed-more-row button { font-size: 1rem !important; }
     g.staff.muted { opacity: 0.35; }
 
+    /* ---------- Song Quest (game layer) ---------- */
+    :root { --g-font: 'Fredoka', ui-rounded, system-ui, -apple-system, sans-serif; --g-gold: #ffcc33; --g-gold-dark: #c98f00; }
+    #hud { gap: 8px; font-family: var(--g-font); }
+    .g-badge {
+      min-width: 0; height: 32px; padding: 0 10px; border-radius: 16px; font-family: var(--g-font); font-weight: 700;
+      background: linear-gradient(#ffd84d, #ffb800); color: #3a2a00; border: 0; box-shadow: 0 3px 0 var(--g-gold-dark);
+    }
+    .g-xp { flex: 1; height: 12px; border-radius: 6px; background: var(--surface-hover); overflow: hidden; border: 1px solid var(--border); min-width: 40px; }
+    #hud-xp-fill { height: 100%; width: 0; background: linear-gradient(90deg, #5ed17e, #3ecf8e); border-radius: 6px; transition: width 0.5s; }
+    .g-res { font-weight: 600; white-space: nowrap; display: flex; align-items: center; gap: 3px; }
+    .g-res b { font-weight: 700; }
+    .g-quest {
+      min-width: 0; height: 32px; padding: 0 12px; border-radius: 16px; font-family: var(--g-font); font-weight: 600;
+      background: linear-gradient(#6cb6ff, #3d8bfd); color: #fff; border: 0; box-shadow: 0 3px 0 #1f5fc4; white-space: nowrap;
+    }
+    .g-quest.pulse { animation: g-pulse 1.4s ease-in-out infinite; }
+    .g-quest.claim { background: linear-gradient(#ffd84d, #ffb800); color: #3a2a00; box-shadow: 0 3px 0 var(--g-gold-dark); animation: g-pulse 1.1s ease-in-out infinite; }
+    @keyframes g-pulse { 50% { transform: scale(1.08); box-shadow: 0 3px 0 #1f5fc4, 0 0 14px #58a6ff; } }
+    .g-btn {
+      font-family: var(--g-font); font-weight: 700; border: 0; border-radius: 12px; color: #fff; min-height: 48px; padding: 0 18px;
+      background: linear-gradient(#5ed17e, #2fb35a); box-shadow: 0 4px 0 #1d7d3d; font-size: 1.05rem;
+    }
+    .g-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #1d7d3d; }
+    .g-btn.big { width: 100%; min-height: 56px; font-size: 1.2rem; }
+    .g-btn.gold { background: linear-gradient(#ffd84d, #ffb800); color: #3a2a00; box-shadow: 0 4px 0 var(--g-gold-dark); }
+    #g-claim {
+      position: fixed; left: 12px; right: 12px; z-index: 45; display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 14px; font-family: var(--g-font);
+      background: linear-gradient(135deg, #2b2f6b, #4a2b6b); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+      animation: g-drop 0.4s cubic-bezier(.2,1.6,.5,1);
+    }
+    #g-claim[hidden] { display: none; }
+    .g-claim-title { flex: 1; font-weight: 600; font-size: 0.95rem; }
+    #g-claim .g-btn { min-height: 44px; animation: g-pulse 1.2s ease-in-out infinite; white-space: nowrap; }
+    @keyframes g-drop { from { transform: translateY(-30px); opacity: 0; } }
+    .g-sheet { font-family: var(--g-font); }
+    .g-title { font-size: 1.4rem !important; }
+    .g-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+    .g-chip { background: var(--surface-hover); border-radius: 12px; padding: 4px 10px; font-weight: 600; }
+    .g-card { border: 2px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .g-card p { margin: 0; color: var(--muted); }
+    .g-card-title { font-size: 1.25rem; font-weight: 700; }
+    .g-start { text-align: center; align-items: center; background: linear-gradient(160deg, rgba(88,166,255,.15), rgba(199,146,234,.15)); }
+    .g-start-icon { font-size: 3rem; }
+    .g-small { font-size: 0.8rem; color: var(--faint); }
+    .g-quest-card { border-color: var(--wc); background: linear-gradient(160deg, color-mix(in srgb, var(--wc) 18%, transparent), transparent); }
+    .g-world { font-weight: 600; color: var(--wc); }
+    .g-q-head { display: flex; gap: 12px; align-items: center; }
+    .g-q-icon { font-size: 2.4rem; }
+    .g-q-desc { color: var(--muted); }
+    .g-prog { position: relative; height: 24px; border-radius: 12px; background: var(--surface-hover); overflow: hidden; }
+    .g-prog > div { height: 100%; background: linear-gradient(90deg, #5ed17e, #3ecf8e); border-radius: 12px; transition: width .4s; }
+    .g-prog > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+    .g-tip { font-size: 0.92rem; color: var(--muted); }
+    .g-reward { font-weight: 600; color: var(--muted); text-align: center; }
+    .g-input { font: inherit; font-size: 1.1rem; height: 50px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--border); background: var(--bg); color: var(--text); }
+    .g-section { font-weight: 700; font-size: 1.05rem; margin-top: 6px; }
+    .g-shop { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .g-power {
+      display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px !important; height: auto !important;
+      border-radius: 14px; font-family: var(--g-font); text-align: center; border: 2px solid var(--border); background: var(--surface);
+    }
+    .g-power.hint { border-color: var(--g-gold); box-shadow: 0 0 12px rgba(255, 204, 51, .5); }
+    .g-p-icon { font-size: 1.8rem; }
+    .g-p-desc { font-size: 0.72rem; color: var(--muted); line-height: 1.2; }
+    .g-cost { font-weight: 700; margin-top: 2px; }
+    .g-map { display: flex; flex-direction: column; gap: 6px; }
+    .g-world-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 2px solid var(--wc); }
+    .g-world-row.locked { border-color: var(--border); opacity: 0.55; }
+    .g-w-icon { font-size: 1.4rem; }
+    .g-w-name { font-weight: 600; flex: 1; }
+    .g-nodes { display: flex; gap: 6px; }
+    .g-node { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; border: 2px solid var(--border); }
+    .g-node.done { background: var(--g-gold); border-color: var(--g-gold-dark); color: #3a2a00; }
+    .g-node.now { border-color: var(--wc); box-shadow: 0 0 10px var(--wc); animation: g-pulse 1.4s infinite; }
+    .g-confetti { position: fixed; inset: 0; pointer-events: none; z-index: 90; overflow: hidden; }
+    .g-confetti i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: g-fall linear forwards; }
+    @keyframes g-fall { to { transform: translate(var(--dx), 105vh) rotate(var(--rot)); } }
+    .g-float {
+      position: fixed; transform: translateX(-50%); z-index: 80; pointer-events: none;
+      font-family: var(--g-font); font-weight: 700; font-size: 1.15rem; color: var(--g-gold);
+      text-shadow: 0 2px 0 #000, 0 0 8px rgba(0,0,0,.6); animation: g-up 1.2s ease-out forwards; white-space: nowrap;
+    }
+    .g-float.strong { font-size: 1.3rem; color: #ff9bf0; }
+    @keyframes g-up { from { opacity: 0; transform: translate(-50%, 6px) scale(.8); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } to { opacity: 0; transform: translate(-50%, 22px) scale(1); } }
+    /* celebrations never block: taps go straight through to the app */
+    #g-big { position: fixed; inset: 0; z-index: 85; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.25); pointer-events: none; }
+    #g-big[hidden] { display: none; }
+    .g-big-card { text-align: center; font-family: var(--g-font); color: #fff; padding: 22px 26px; border-radius: 22px;
+      background: linear-gradient(160deg, #3d2b8f, #1f5fc4); box-shadow: 0 10px 40px rgba(0,0,0,.5); max-width: 86vw; }
+    #g-big.show .g-big-card { animation: g-pop 0.5s cubic-bezier(.2,1.8,.5,1); }
+    @keyframes g-pop { from { transform: scale(.3); opacity: 0; } }
+    .g-big-icon { font-size: 3.4rem; }
+    .g-big-title { font-size: 2rem; font-weight: 700; color: var(--g-gold); text-shadow: 0 3px 0 #000; letter-spacing: 1px; }
+    .g-big-sub { font-size: 1.05rem; margin-top: 4px; }
+    @media (prefers-reduced-motion: reduce) {
+      .g-quest.pulse, #g-claim .g-btn, .g-node.now { animation: none; }
+    }
+
     /* ---------- Sheets (menu, voices) ---------- */
     #backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 40; }
     #backdrop[hidden] { display: none; }
@@ -362,13 +465,14 @@
 
   <!-- Menu -->
   <div id="menu" class="sheet" hidden>
+    <button id="menu-quest" class="sheet-item">🎮 Song Quest</button>
     <button id="menu-voices" class="sheet-item">Voices…</button>
     <button id="menu-select" class="sheet-item">⬚ Select notes</button>
     <button id="menu-bank" class="sheet-item">📋 Motif bank…</button>
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v22 · colour notes</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v23 · song quest</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -423,6 +527,7 @@
     let rafId = null;
     let sectionEnd = Infinity;   // playSection: stop here (seconds)
     let sectionFilter = null;    // playSection: only notes for which this returns true
+    let playedFromStart = false; // for the game: a full, uninterrupted playthrough
 
     let masterGain = null;
 
@@ -853,7 +958,12 @@
         }
       }
       const t = visualPosition(now);
-      if (t >= Math.min(totalDuration + 0.15, sectionEnd)) { stop(); return; }
+      if (t >= Math.min(totalDuration + 0.15, sectionEnd)) {
+        const fullPlay = playedFromStart && sectionEnd === Infinity && t >= totalDuration;
+        stop();
+        if (fullPlay && window.Game) window.Game.onPlayedThrough();
+        return;
+      }
       // A new animation starts one frame late; keep it on the clock.
       if (markerAnim && markerAnim.currentTime !== null &&
           Math.abs(markerAnim.currentTime - t * 1000) > 2) {
@@ -949,6 +1059,7 @@
         resetAudio();
         startAudio();
       }
+      playedFromStart = offset < 0.05 && !sectionFilter;
       state = 'playing';
       if (silentAudio) silentAudio.play().catch(() => {});
       syncMarker();
@@ -959,6 +1070,7 @@
 
     function pause() {
       if (state !== 'playing') return;
+      playedFromStart = false;
       // Pause where the listener is (what's heard / where the marker is).
       offset = Math.min(currentPosition(), visualPosition(performance.now()));
       stopAllNodes();
@@ -1030,6 +1142,11 @@
       tk.loadData(ScoreModel.toMEI(score));
       buildTiming();
       render();
+      Game.init();
+      document.getElementById('menu-quest').addEventListener('click', () => {
+        document.getElementById('menu').hidden = true;
+        Game.openSheet();
+      });
       statusEl.textContent = 'Loading piano…';
       loadSamplesForScore().then(() => {
         btnPlayStop.disabled = false;
@@ -1044,8 +1161,9 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=22"></script>
-  <script src="editor.js?v=22"></script>
+  <script src="model.js?v=23"></script>
+  <script src="editor.js?v=23"></script>
+  <script src="game.js?v=23"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;
