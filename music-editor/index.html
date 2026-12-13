@@ -126,7 +126,12 @@
       border-top: 1px solid var(--border);
       box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
       padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
-      max-height: 84vh; overflow-y: auto;
+      /* never cover the header (Play, undo, status): stop below it and
+         leave a strip of the score visible */
+      box-sizing: border-box;
+      max-height: calc(100vh - var(--header-h, 160px) - 64px);
+      max-height: calc(100dvh - var(--header-h, 160px) - 64px);
+      overflow-y: auto;
       display: flex; flex-direction: column; gap: 8px;
     }
     #editor[hidden] { display: none; }
@@ -147,7 +152,8 @@
       touch-action: none;             /* drags move notes, not the page */
       user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     }
-    #zoom > svg { width: 100%; height: auto; max-height: 210px; display: block; }
+    #zoom > svg { width: 100%; height: auto; max-height: var(--zoom-max, 210px); display: block; }
+    #play-opts-row[hidden] { display: none; }
     /* every SVG level (Verovio nests one inside), like the main score */
     #zoom svg { color: var(--ink); fill: var(--ink); }
     #zoom.dragging g.note.selected { filter: drop-shadow(0 0 6px var(--select)); }
@@ -233,6 +239,35 @@
     #selbar[hidden] { display: none; }
     #sel-info { color: var(--muted); text-align: center; }
     #selbar button { min-width: 0; padding: 0; height: 50px; font-size: 1rem; }
+
+    /* ---------- Playback range ---------- */
+    .play-opts { flex: 1; min-width: 0; height: 34px; padding: 0 12px; font-size: 0.92rem; border-radius: 17px; text-align: left; color: var(--muted); }
+    .play-opts.on { color: #0d3b1d; background: linear-gradient(#7de39b, #4cc774); border-color: transparent; font-weight: 600; }
+    .pm { position: absolute; pointer-events: none; z-index: 1; }
+    .pm-loop { background: rgba(94, 209, 126, 0.16); border-top: 3px solid #5ed17e; border-bottom: 3px solid #5ed17e; }
+    .pm-flag { font-size: 14px; line-height: 1; background: #5ed17e; color: #0d3b1d; border-radius: 4px; padding: 2px 4px; }
+    .pb-sec { font-weight: 600; margin-top: 4px; }
+    .pb-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .pb-two button, .pb-step button { min-width: 0; height: 50px; padding: 0 6px; font-size: 0.98rem; }
+    .pb-step { display: grid; grid-template-columns: auto 56px 1fr 56px; gap: 8px; align-items: center; }
+    .pb-step > span:not(.pb-lbl) { text-align: center; font-weight: 600; font-size: 1.05rem; }
+    .pb-step:not(:has(.pb-lbl)) { grid-template-columns: 56px 1fr 56px; }
+    .pb-lbl { color: var(--muted); width: 44px; }
+    #pb-loop.on { background: linear-gradient(#7de39b, #4cc774); color: #0d3b1d; border-color: transparent; font-weight: 700; }
+    #pb-loop-rows { display: flex; flex-direction: column; gap: 6px; }
+    #pb-loop-rows.off { opacity: 0.45; }
+
+    /* ---------- My songs ---------- */
+    .lib-card, .lib-item { border: 2px solid var(--border); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .lib-card { border-color: var(--select); }
+    #songs-body { display: flex; flex-direction: column; gap: 8px; }
+    .lib-label { font-weight: 600; color: var(--muted); }
+    .lib-meta { color: var(--faint); font-size: 0.85rem; }
+    .lib-input { font: inherit; font-size: 1.05rem; height: 46px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); min-width: 0; }
+    .lib-row3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 6px; }
+    .lib-row4 { display: grid; grid-template-columns: 1.3fr 1fr 1fr 48px; gap: 6px; }
+    .lib-row3 button, .lib-row4 button { min-width: 0; height: 48px; padding: 0; font-size: 0.98rem; }
+    .lib-main { background: linear-gradient(#6cb6ff, #3d8bfd); color: #fff; border: 0; font-weight: 700; }
 
     /* ---------- Place a motif ---------- */
     body.placing #score-wrap { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
@@ -472,6 +507,7 @@
       <button id="btn-redo" class="icon-btn" aria-label="Redo" title="Redo" disabled>↷</button>
       <button id="btn-menu" class="icon-btn" aria-label="Menu" title="Menu">☰</button>
     </div>
+    <div class="row" id="play-opts-row" hidden><button id="play-opts" class="play-opts">▶ Playing from the start</button></div>
   </header>
   <main>
     <div id="score-wrap">
@@ -511,7 +547,7 @@
       <button id="ed-delbar">− Bar</button>
       <button id="ed-dupbar">⧉ Copy bar</button>
       <button id="ed-bank">📋 Paste</button>
-      <button id="ed-arrange">🧱 Bars</button><span></span><span></span>
+      <button id="ed-arrange">🧱 Bars</button><button id="ed-playopts">🔁 Loop</button><span></span>
     </div>
     <!-- Thumb zone: tools on the left, 5 big note handles on an arc at the right -->
     <div id="fan">
@@ -534,6 +570,8 @@
 
   <!-- Menu -->
   <div id="menu" class="sheet" hidden>
+    <button id="menu-songs" class="sheet-item">📚 My songs · save · download</button>
+    <button id="menu-playback" class="sheet-item">▶ Playback: start bar · loop</button>
     <button id="menu-quest" class="sheet-item">🎮 Song Quest</button>
     <button id="menu-tools" class="sheet-item">🧰 Toolbox</button>
     <button id="menu-coach" class="sheet-item">💡 Coach</button>
@@ -544,7 +582,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v27 · arrange</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v29 · songs & loops</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -560,6 +598,22 @@
     <div id="bank-hint" class="bank-hint"></div>
     <div id="bank-list"></div>
     <div class="sheet-foot"><span>Saved on this device, for all pieces</span><button id="bank-close" class="sheet-done">Close</button></div>
+  </div>
+
+  <!-- Playback range -->
+  <div id="playback" class="sheet" hidden>
+    <div class="sheet-title">▶ Playback</div>
+    <div class="pb-sec">Start playing from</div>
+    <div class="pb-two"><button id="pb-begin">⏮ The beginning</button><button id="pb-here">📍 Selected bar</button></div>
+    <div class="pb-step"><button id="pb-start-dn" aria-label="One bar earlier">−</button><span id="pb-start">Bar 1</span><button id="pb-start-up" aria-label="One bar later">+</button></div>
+    <div class="pb-sec">Loop (repeat some bars until you stop)</div>
+    <button id="pb-loop" class="sheet-item">🔁 Loop is off — tap to turn on</button>
+    <div id="pb-loop-rows">
+      <div class="pb-step"><span class="pb-lbl">From</span><button id="pb-from-dn" aria-label="Loop starts one bar earlier">−</button><span id="pb-from">bar 1</span><button id="pb-from-up" aria-label="Loop starts one bar later">+</button></div>
+      <div class="pb-step"><span class="pb-lbl">To</span><button id="pb-to-dn" aria-label="Loop ends one bar earlier">−</button><span id="pb-to">bar 2</span><button id="pb-to-up" aria-label="Loop ends one bar later">+</button></div>
+    </div>
+    <div class="pb-two"><button id="pb-loop-this">🔁 Just the selected bar</button><button id="pb-loop-four">🔁 4 bars from the selected</button></div>
+    <div class="sheet-foot"><span>Both ▶ buttons use this; ■ Stop returns here</span><button id="pb-close" class="sheet-done">Done</button></div>
   </div>
 
   <!-- Arrange bars -->
@@ -623,6 +677,8 @@
     let sectionEnd = Infinity;   // playSection: stop here (seconds)
     let sectionFilter = null;    // playSection: only notes for which this returns true
     let playedFromStart = false; // for the game: a full, uninterrupted playthrough
+    // Playback range: start bar, and an optional loop of bars [from, to].
+    const playRange = { start: 0, loop: false, from: 0, to: 0 };
 
     let masterGain = null;
 
@@ -742,6 +798,104 @@
       lastSystem = null;
       buildMarkerAnimation();
       if (window.onScoreRendered) window.onScoreRendered();
+      drawPlayMarks();
+    }
+
+    // Start flag and loop shading on the score.
+    function drawPlayMarks() {
+      wrapEl.querySelectorAll('.pm').forEach(e => e.remove());
+      clampRange();
+      const wr = wrapEl.getBoundingClientRect();
+      const box = m => { const el = document.getElementById('m' + m); return el && el.getBoundingClientRect(); };
+      if (playRange.loop) {
+        for (let m = playRange.from; m <= playRange.to; m++) {
+          const r = box(m);
+          if (!r) continue;
+          const d = document.createElement('div');
+          d.className = 'pm pm-loop';
+          Object.assign(d.style, { left: (r.left - wr.left) + 'px', top: (r.top - wr.top - 4) + 'px', width: r.width + 'px', height: (r.height + 8) + 'px' });
+          wrapEl.appendChild(d);
+        }
+      }
+      const sm = playRange.loop ? playRange.from : playRange.start;
+      if (sm > 0 || playRange.loop) {
+        const r = box(sm);
+        if (r) {
+          const f = document.createElement('div');
+          f.className = 'pm pm-flag';
+          f.textContent = playRange.loop ? '🔁' : '▶';
+          Object.assign(f.style, { left: (r.left - wr.left) + 'px', top: (r.top - wr.top - 18) + 'px' });
+          wrapEl.appendChild(f);
+        }
+      }
+      updatePlayChip();
+    }
+    function updatePlayChip() {
+      const chip = document.getElementById('play-opts');
+      if (!chip) return;
+      const from = playRange.start === 0 ? 'from the start' : `from bar ${playRange.start + 1}`;
+      chip.textContent = playRange.loop
+        ? `🔁 Loop bars ${playRange.from + 1}–${playRange.to + 1}`
+        : `▶ Playing ${from}`;
+      chip.classList.toggle('on', playRange.loop || playRange.start > 0);
+      // only shown while it is doing something (keeps the header short)
+      document.getElementById('play-opts-row').hidden = !(playRange.loop || playRange.start > 0);
+      renderPlaybackSheet();
+    }
+    function setRange(changes) {
+      Object.assign(playRange, changes);
+      clampRange();
+      if (state !== 'playing') { if (state === 'stopped' || changes.loop !== undefined) { offset = startOffset(); syncMarker(); } }
+      drawPlayMarks();
+    }
+    function renderPlaybackSheet() {
+      const sh = document.getElementById('playback');
+      if (!sh || sh.hidden) return;
+      const sel = window.Editor && Editor.selection;
+      document.getElementById('pb-start').textContent = playRange.start === 0 ? 'The beginning (bar 1)' : `Bar ${playRange.start + 1}`;
+      document.getElementById('pb-here').textContent = sel ? `📍 Selected bar (${sel.m + 1})` : '📍 Selected bar';
+      document.getElementById('pb-here').disabled = !sel;
+      const lb = document.getElementById('pb-loop');
+      lb.textContent = playRange.loop ? '🔁 Loop is ON — tap to turn off' : '🔁 Loop is off — tap to turn on';
+      lb.classList.toggle('on', playRange.loop);
+      document.getElementById('pb-from').textContent = `bar ${playRange.from + 1}`;
+      document.getElementById('pb-to').textContent = `bar ${playRange.to + 1}`;
+      document.getElementById('pb-loop-rows').classList.toggle('off', !playRange.loop);
+    }
+    function openPlayback() {
+      const sh = document.getElementById('playback');
+      sh.hidden = false;
+      document.getElementById('backdrop').hidden = false;
+      renderPlaybackSheet();
+    }
+    function closePlayback() {
+      document.getElementById('playback').hidden = true;
+      if (['menu', 'voices', 'bank', 'arrange', 'quest-sheet', 'songs'].every(id => !document.getElementById(id) || document.getElementById(id).hidden)) document.getElementById('backdrop').hidden = true;
+    }
+    function wirePlayback() {
+      const $ = id => document.getElementById(id);
+      const selBar = () => (Editor.selection ? Editor.selection.m : playRange.start);
+      $('play-opts').addEventListener('click', openPlayback);
+      $('pb-close').addEventListener('click', closePlayback);
+      $('backdrop').addEventListener('click', closePlayback);
+      $('pb-begin').addEventListener('click', () => setRange({ start: 0, loop: false }));
+      $('pb-here').addEventListener('click', () => setRange({ start: selBar(), loop: false }));
+      $('pb-start-dn').addEventListener('click', () => setRange({ start: playRange.start - 1 }));
+      $('pb-start-up').addEventListener('click', () => setRange({ start: playRange.start + 1 }));
+      $('pb-loop').addEventListener('click', () => {
+        const on = !playRange.loop;
+        setRange(on && playRange.to <= playRange.from && playRange.from === 0 && playRange.to === 0
+          ? { loop: true, from: selBar(), to: selBar() + 1 } : { loop: on });
+      });
+      $('pb-from-dn').addEventListener('click', () => setRange({ from: playRange.from - 1 }));
+      $('pb-from-up').addEventListener('click', () => setRange({ from: playRange.from + 1, to: Math.max(playRange.to, playRange.from + 1) }));
+      $('pb-to-dn').addEventListener('click', () => setRange({ to: Math.max(playRange.from, playRange.to - 1) }));
+      $('pb-to-up').addEventListener('click', () => setRange({ to: playRange.to + 1 }));
+      $('pb-loop-this').addEventListener('click', () => setRange({ loop: true, from: selBar(), to: selBar() }));
+      $('pb-loop-four').addEventListener('click', () => setRange({ loop: true, from: selBar(), to: selBar() + 3 }));
+      $('menu-playback').addEventListener('click', () => { $('menu').hidden = true; openPlayback(); });
+      $('ed-playopts').addEventListener('click', openPlayback);
+      $('menu-songs').addEventListener('click', () => { $('menu').hidden = true; Library.open(); });
     }
 
     // Load a score (from the editor's model) for display and playback.
@@ -1053,6 +1207,11 @@
         }
       }
       const t = visualPosition(now);
+      if (playRange.loop && sectionEnd === Infinity && t >= loopEnd() - 0.005) {
+        restartLoop();
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
       if (t >= Math.min(totalDuration + 0.15, sectionEnd)) {
         const fullPlay = playedFromStart && sectionEnd === Infinity && t >= totalDuration;
         stop();
@@ -1143,9 +1302,38 @@
       }
     }
 
+    // ---- Playback range (start bar / loop) ----
+    function barSeconds() {
+      const sc = window.Editor && Editor.score;
+      return sc ? (ScoreModel.measureTicks(sc) / 16) * 60 / sc.tempo : 2;
+    }
+    function clampRange() {
+      const n = (window.Editor && Editor.score) ? Editor.score.measures.length : 1;
+      const c = v => Math.max(0, Math.min(n - 1, v));
+      playRange.start = c(playRange.start);
+      playRange.from = c(playRange.from);
+      playRange.to = Math.max(playRange.from, c(playRange.to));
+    }
+    // Where Play starts and Stop returns to.
+    function startOffset() {
+      clampRange();
+      return (playRange.loop ? playRange.from : playRange.start) * barSeconds();
+    }
+    const loopEnd = () => (playRange.to + 1) * barSeconds();
+    // Jump back to the loop start while playing (no stop, no gap in the UI).
+    function restartLoop() {
+      stopAllNodes();
+      offset = playRange.from * barSeconds();
+      startAudio();
+      playedFromStart = false;
+      if (silentAudio) silentAudio.play().catch(() => {});
+      syncMarker();
+    }
+
     function play() {
       if (!tk || state === 'playing') return;
-      if (offset >= totalDuration) offset = 0;
+      if (offset >= totalDuration) offset = startOffset();
+      if (playRange.loop && sectionEnd === Infinity && (offset < playRange.from * barSeconds() - 0.01 || offset >= loopEnd() - 0.01)) offset = startOffset();
       try {
         startAudio();
       } catch (err) {
@@ -1182,7 +1370,7 @@
       stopAllNodes();
       cancelAnimationFrame(rafId);
       state = 'stopped';
-      offset = 0;
+      offset = startOffset();      // back to the chosen start bar (or loop start)
       syncMarker();
       clearHighlights();
       updateButtons();
@@ -1238,6 +1426,14 @@
       buildTiming();
       render();
       Game.init();
+      Library.init();
+      // keep --header-h in sync (the edit panel stops below the header)
+      const hdr = document.querySelector('header');
+      const setHeaderH = () => document.documentElement.style.setProperty('--header-h', hdr.offsetHeight + 'px');
+      setHeaderH();
+      new ResizeObserver(setHeaderH).observe(hdr);
+      wirePlayback();
+      updatePlayChip();
       for (const [id, tab] of [['menu-quest', 'quest'], ['menu-tools', 'tools'], ['menu-coach', 'coach']]) {
         document.getElementById(id).addEventListener('click', () => {
           document.getElementById('menu').hidden = true;
@@ -1258,10 +1454,11 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=27"></script>
-  <script src="theory.js?v=27"></script>
-  <script src="editor.js?v=27"></script>
-  <script src="game.js?v=27"></script>
+  <script src="model.js?v=29"></script>
+  <script src="theory.js?v=29"></script>
+  <script src="editor.js?v=29"></script>
+  <script src="game.js?v=29"></script>
+  <script src="library.js?v=29"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;

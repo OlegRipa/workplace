@@ -212,6 +212,23 @@
     updateHandles(sc, sl);
   }
 
+  // Make the whole panel fit below the header without scrolling (so the
+  // thumb zone at the bottom stays on screen): shrink the zoomed bar if
+  // space is short.
+  function fitPanel() {
+    if (panel.hidden) return;
+    const root = document.documentElement;
+    const header = document.querySelector('header').offsetHeight;
+    const avail = window.innerHeight - header - 64;
+    const svg = zoomEl.querySelector(':scope > svg');
+    const zoomNow = svg ? svg.getBoundingClientRect().height : 0;
+    const others = panel.scrollHeight - zoomNow;
+    const zmax = Math.max(80, Math.min(210, avail - others));
+    root.style.setProperty('--zoom-max', zmax + 'px');
+    document.body.style.paddingBottom = panel.offsetHeight + 'px';
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(fitPanel));
+
   function renderPanel() {
     if (!sel) return;
     const n = cur();
@@ -230,6 +247,7 @@
     $('ed-chord').disabled = !n;
     renderKeyboard(n);
     $('ed-oct').textContent = `C${octaveFor(sel.s)}`;
+    requestAnimationFrame(fitPanel);
   }
 
   // Voice tabs in the edit panel (scroll sideways when there are many).
@@ -1168,7 +1186,7 @@
       $('ed-piano').classList.toggle('on', v);
       $('ed-piano').setAttribute('aria-expanded', v);
       try { localStorage.setItem('music-editor-piano', v ? '1' : '0'); } catch (e) {}
-      if (!panel.hidden) document.body.style.paddingBottom = panel.offsetHeight + 'px';
+      if (!panel.hidden) requestAnimationFrame(fitPanel);
     };
     let pianoPref = false;
     try { pianoPref = localStorage.getItem('music-editor-piano') === '1'; } catch (e) {}
@@ -1180,7 +1198,7 @@
       row.hidden = !row.hidden;
       $('ed-more').classList.toggle('on', !row.hidden);
       $('ed-more').setAttribute('aria-expanded', !row.hidden);
-      document.body.style.paddingBottom = panel.offsetHeight + 'px';
+      requestAnimationFrame(fitPanel);
     });
 
     // Menu + voices + bank sheets
