@@ -974,6 +974,11 @@
     closeSheets();
     openSheet('arrange');
     renderArrange();
+    // start at the top — or at the bar you are working on
+    const sheet = $('arrange');
+    sheet.scrollTop = 0;
+    const cur = sheet.querySelector('.arr-card.cur');
+    if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
   function arrangeCommit(result, focusBar) {
     if (result.error) { toast(result.error); return; }
@@ -1033,20 +1038,28 @@
       Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
       document.body.appendChild(ghost);
       card.classList.add('dragging-src');
-      d = { id: e.pointerId, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, ins: from, x: e.clientX, y: e.clientY };
+      d = { id: e.pointerId, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, ins: from, x: e.clientX, y: e.clientY, trash: false };
+      $('arr-trash').hidden = false;
       try { handle.setPointerCapture(e.pointerId); } catch (err) {}
       // keep scrolling while the finger rests near the top/bottom edge
       const tick = () => {
         if (!d) return;
         const sr = sheet.getBoundingClientRect();
-        const v = d.y < sr.top + 70 ? -10 : d.y > sr.bottom - 70 ? 10 : 0;
+        const v = d.trash ? 0 : d.y < sr.top + 70 ? -10 : d.y > sr.bottom - 70 ? 10 : 0;
         if (v) { sheet.scrollTop += v; mark(d.x, d.y); }
         d.raf = requestAnimationFrame(tick);
       };
       d.raf = requestAnimationFrame(tick);
     });
+    const overTrash = (x, y) => {
+      const r = $('arr-trash').getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top - 10 && y <= r.bottom;
+    };
     const mark = (x, y) => {
       document.querySelectorAll('.arr-card').forEach(c => c.classList.remove('drop-before', 'drop-after'));
+      d.trash = overTrash(x, y);
+      $('arr-trash').classList.toggle('over', d.trash);
+      if (d.trash) return;
       const t = targetIndex(x, y);
       if (t) { t.c.classList.add(t.after ? 'drop-after' : 'drop-before'); d.ins = t.i + (t.after ? 1 : 0); }
     };
@@ -1061,6 +1074,16 @@
       if (!d || e.pointerId !== d.id) return;
       cancelAnimationFrame(d.raf);
       d.ghost.remove();
+      $('arr-trash').hidden = true;
+      $('arr-trash').classList.remove('over');
+      if (d.trash && e.type !== 'pointercancel') {
+        card.classList.remove('dragging-src');
+        d = null;
+        const r = M.deleteMeasure(score, { m: from, s: 0, i: 0 });
+        if (!r.error) toast(`Bar ${from + 1} deleted — ↶ to undo`);
+        arrangeCommit(r, Math.max(0, from - 1));
+        return;
+      }
       card.classList.remove('dragging-src');
       document.querySelectorAll('.arr-card').forEach(c => c.classList.remove('drop-before', 'drop-after'));
       const to = d.ins > from ? d.ins - 1 : d.ins;
