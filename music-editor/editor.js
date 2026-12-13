@@ -133,7 +133,7 @@
   // staff lines hits no drawn shape, so we can't rely on what's under the
   // finger). Then, inside that bar: the nearest note — or, if the bar is
   // empty, that empty spot at the beat under the finger.
-  function hitTest(x, y) {
+  function staffAt(x, y) {
     let target = null, bestD = Infinity;
     $('score').querySelectorAll('g.staff').forEach(st => {
       const id = /^st(\d+)_(\d+)$/.exec(st.id);
@@ -149,13 +149,19 @@
         target = { m: +id[1], s: +id[2], r, left: sigs.length ? Math.max(...sigs) + 4 : r.left };
       }
     });
-    if (!target || bestD > 400) return null;
+    return !target || bestD > 400 ? null : target;
+  }
+  // Beat (in ticks) under x inside a staff box found by staffAt.
+  function beatAt(target, x) {
+    const beats = M.measureTicks(score) / 16;
+    const frac = Math.min(0.999, Math.max(0, (x - target.left) / (target.r.right - target.left)));
+    return Math.floor(frac * beats) * 16;
+  }
+  function hitTest(x, y) {
+    const target = staffAt(x, y);
+    if (!target) return null;
     const notes = score.measures[target.m].staves[target.s];
-    if (!notes.length) {
-      const beats = M.measureTicks(score) / 16;
-      const frac = Math.min(0.999, Math.max(0, (x - target.left) / (target.r.right - target.left)));
-      return { m: target.m, s: target.s, i: -1, t: Math.floor(frac * beats) * 16 };
-    }
+    if (!notes.length) return { m: target.m, s: target.s, i: -1, t: beatAt(target, x) };
     let best = null, nd = Infinity;
     notes.forEach((n, i) => {
       const el = document.getElementById(n.id);
@@ -622,6 +628,7 @@
     $('menu').hidden = true;
     $('voices').hidden = true;
     $('bank').hidden = true;
+    $('arrange').hidden = true;
     $('backdrop').hidden = true;
   }
 
@@ -813,9 +820,7 @@
   function renderBank() {
     const list = $('bank-list');
     const bank = loadBank();
-    $('bank-hint').textContent = sel
-      ? `Paste adds the motif at the selected spot (bar ${sel.m + 1}, ${score.staves[sel.s].name}).`
-      : 'Tap a note in the score first — then Paste puts the motif there.';
+    $('bank-hint').textContent = 'Paste shows the motif on the score — drag it to where you want it, then tap ✓ Place.';
     list.innerHTML = '';
     if (!bank.length) {
       list.innerHTML = '<div class="bank-empty">No motifs yet. Use ⬚ Select, drag a box over some notes, then “Save”.</div>';
@@ -845,21 +850,228 @@
       });
       input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
       const paste = item.querySelector('.paste');
-      paste.disabled = !sel;
-      paste.addEventListener('click', () => {
-        if (!sel) return;
-        const r = M.pasteMotif(score, sel, b.motif);
-        if (r.error) { toast(r.error); return; }
-        closeSheets();
-        commit(r);
-        toast(`"${b.name}" pasted — ↶ to undo`);
-      });
+      paste.addEventListener('click', () => enterPlace(b));
       item.querySelector('.del').addEventListener('click', () => {
         saveBank(loadBank().filter(x => x.id !== b.id));
         renderBank();
       });
       list.appendChild(item);
     });
+  }
+
+  // ---------------- Place a motif ----------------
+  // The motif is shown on the score as an orange preview. Drag on the music
+  // to move it (bar, beat and voice follow the finger), nudge it a beat with
+  // ‹ ›, choose Replace (default: the notes underneath make room) or Add,
+  // then ✓ Place. Nothing is changed until Place.
+  let placing = null;
+
+  function enterPlace(entry) {
+    closeSheets();
+    if (selecting) exitSelect();
+    const start = sel ? { m: sel.m, s: sel.s, t: Math.floor(M.selTime(score, sel) / 16) * 16 } : { m: 0, s: 0, t: 0 };
+    if (sel) closePanel();
+    placing = { entry, target: start, replace: true, draft: null, key: '' };
+    document.body.classList.add('placing');
+    $('placebar').hidden = false;
+    $('place-title').textContent = `📍 Drag on the music to place “${entry.name}”`;
+    document.body.style.paddingBottom = $('placebar').offsetHeight + 'px';
+    updatePlace(true);
+  }
+
+  function updatePlace(scrollTo) {
+    const p = placing;
+    const key = `${p.target.m}|${p.target.s}|${p.target.t}|${p.replace}`;
+    if (key === p.key) return;
+    p.key = key;
+    const r = M.pasteMotif(score, { m: p.target.m, s: p.target.s, i: -1, t: p.target.t }, p.entry.motif, { replace: p.replace });
+    const info = $('place-info');
+    const where = `Bar ${p.target.m + 1} · beat ${p.target.t / 16 + 1} · ${score.staves[p.target.s].name}`;
+    $('place-mode').textContent = p.replace ? 'Replace' : 'Add';
+    $('place-mode').classList.toggle('on', p.replace);
+    if (r.error) {
+      p.draft = null;
+      info.textContent = `${where} — ${r.error}`;
+      info.classList.add('bad');
+      $('place-ok').disabled = true;
+      showScore(score);
+      return;
+    }
+    p.draft = r;
+    info.textContent = where + (p.replace ? ' — replaces the notes underneath' : ' — added on top of what is there');
+    info.classList.remove('bad');
+    $('place-ok').disabled = false;
+    showScore(r.score);
+    for (const id of r.ids) document.getElementById(id)?.classList.add('ghost');
+    if (scrollTo) {
+      const el = document.getElementById(r.ids[0]);
+      const box = el && (el.closest('g.staff') || el).getBoundingClientRect();
+      const top = document.querySelector('header').offsetHeight + 8, bottom = window.innerHeight - $('placebar').offsetHeight - 8;
+      if (box && (box.top < top || box.bottom > bottom)) window.scrollBy(0, box.top - top - 40);
+    }
+  }
+
+  function exitPlace(commitIt) {
+    const p = placing;
+    placing = null;
+    document.body.classList.remove('placing');
+    $('placebar').hidden = true;
+    document.body.style.paddingBottom = '';
+    if (commitIt && p && p.draft) {
+      commit({ score: p.draft.score, sel: p.draft.sel });
+      toast(`“${p.entry.name}” placed — ↶ to undo`);
+    } else {
+      showScore(score);
+    }
+  }
+
+  function nudgePlace(dir) {
+    const cap = M.measureTicks(score);
+    let abs = placing.target.m * cap + placing.target.t + dir * 16;
+    abs = Math.max(0, Math.min(abs, score.measures.length * cap - 16));
+    placing.target = { ...placing.target, m: Math.floor(abs / cap), t: abs % cap };
+    updatePlace(true);
+  }
+
+  function wirePlace() {
+    let drag = null, raf = 0;
+    const follow = () => {
+      raf = 0;
+      if (!drag) return;
+      const st = staffAt(drag.x, drag.y);
+      if (st) { placing.target = { m: st.m, s: st.s, t: beatAt(st, drag.x) }; updatePlace(false); }
+    };
+    scoreWrap.addEventListener('pointerdown', e => {
+      if (!placing) return;
+      e.preventDefault();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try { scoreWrap.setPointerCapture(e.pointerId); } catch (err) {}
+      follow();
+    });
+    scoreWrap.addEventListener('pointermove', e => {
+      if (!placing || !drag || e.pointerId !== drag.id) return;
+      drag.x = e.clientX; drag.y = e.clientY;
+      // near the top/bottom edge: scroll the score
+      const top = document.querySelector('header').offsetHeight + 30, bottom = window.innerHeight - $('placebar').offsetHeight - 30;
+      if (drag.y < top) window.scrollBy(0, -10); else if (drag.y > bottom) window.scrollBy(0, 10);
+      if (!raf) raf = requestAnimationFrame(follow);
+    });
+    const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+    scoreWrap.addEventListener('pointerup', end);
+    scoreWrap.addEventListener('pointercancel', end);
+    on('place-left', () => placing && nudgePlace(-1));
+    on('place-right', () => placing && nudgePlace(1));
+    on('place-mode', () => { if (placing) { placing.replace = !placing.replace; updatePlace(false); } });
+    on('place-cancel', () => placing && exitPlace(false));
+    on('place-ok', () => placing && exitPlace(true));
+  }
+
+  // ---------------- Arrange bars ----------------
+  // Every bar as a small picture. Drag ⠿ to move a bar (the others shift),
+  // ⧉ copies a bar right after itself, 🗑 removes it, tap opens it.
+  let tkThumb = null;
+  function openArrange() {
+    closeSheets();
+    openSheet('arrange');
+    renderArrange();
+  }
+  function arrangeCommit(result, focusBar) {
+    if (result.error) { toast(result.error); return; }
+    const ns = sel ? M.clampSel(result.score, { m: focusBar ?? sel.m, s: sel.s, i: 0 }) : null;
+    commit({ score: result.score, sel: ns });
+    renderArrange();
+  }
+  function renderArrange() {
+    const grid = $('arr-grid');
+    if (!tkThumb) {
+      tkThumb = new verovio.toolkit();
+      tkThumb.setOptions({ scale: 100, svgViewBox: true, adjustPageWidth: true, adjustPageHeight: true,
+        breaks: 'none', header: 'none', footer: 'none',
+        pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 6, pageMarginBottom: 6 });
+    }
+    grid.innerHTML = '';
+    score.measures.forEach((x, m) => {
+      const card = document.createElement('div');
+      card.className = 'arr-card' + (sel && sel.m === m ? ' cur' : '');
+      card.dataset.m = m;
+      card.innerHTML = `<div class="arr-top"><span class="arr-num">${m + 1}</span>
+        <button class="arr-handle" aria-label="Drag to move bar ${m + 1}">⠿</button>
+        <button class="arr-dup" aria-label="Copy bar ${m + 1} after itself">⧉</button>
+        <button class="arr-del" aria-label="Remove bar ${m + 1}">🗑</button></div><div class="arr-thumb"></div>`;
+      try {
+        tkThumb.loadData(M.toMEI(score, { measures: [m], idPrefix: 'a' + m + '_', noMeter: true }));
+        card.querySelector('.arr-thumb').innerHTML = tkThumb.renderToSVG(1);
+      } catch (e) {}
+      card.querySelector('.arr-dup').addEventListener('click', () => { arrangeCommit(M.duplicateMeasure(score, { m, s: 0, i: 0 }), m + 1); toast(`Bar ${m + 1} copied — the copy is bar ${m + 2}`); });
+      card.querySelector('.arr-del').addEventListener('click', () => { arrangeCommit(M.deleteMeasure(score, { m, s: 0, i: 0 }), Math.max(0, m - 1)); });
+      card.querySelector('.arr-thumb').addEventListener('click', () => { closeSheets(); setSel({ m, s: sel ? sel.s : 0, i: 0 }); });
+      wireArrangeDrag(card, m);
+      grid.appendChild(card);
+    });
+  }
+  function wireArrangeDrag(card, from) {
+    const handle = card.querySelector('.arr-handle');
+    let d = null;
+    const sheet = $('arrange');
+    const targetIndex = (x, y) => {
+      const cards = [...$('arr-grid').children];
+      let best = null, bestD = Infinity;
+      cards.forEach((c, i) => {
+        const r = c.getBoundingClientRect();
+        const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        const dd = dx + dy * 2;
+        if (dd < bestD) { bestD = dd; best = { i, after: x > r.left + r.width / 2, c }; }
+      });
+      return best;
+    };
+    handle.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const r = card.getBoundingClientRect();
+      const ghost = card.cloneNode(true);
+      ghost.classList.add('arr-float');
+      Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+      document.body.appendChild(ghost);
+      card.classList.add('dragging-src');
+      d = { id: e.pointerId, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, ins: from, x: e.clientX, y: e.clientY };
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      // keep scrolling while the finger rests near the top/bottom edge
+      const tick = () => {
+        if (!d) return;
+        const sr = sheet.getBoundingClientRect();
+        const v = d.y < sr.top + 70 ? -10 : d.y > sr.bottom - 70 ? 10 : 0;
+        if (v) { sheet.scrollTop += v; mark(d.x, d.y); }
+        d.raf = requestAnimationFrame(tick);
+      };
+      d.raf = requestAnimationFrame(tick);
+    });
+    const mark = (x, y) => {
+      document.querySelectorAll('.arr-card').forEach(c => c.classList.remove('drop-before', 'drop-after'));
+      const t = targetIndex(x, y);
+      if (t) { t.c.classList.add(t.after ? 'drop-after' : 'drop-before'); d.ins = t.i + (t.after ? 1 : 0); }
+    };
+    handle.addEventListener('pointermove', e => {
+      if (!d || e.pointerId !== d.id) return;
+      d.x = e.clientX; d.y = e.clientY;
+      d.ghost.style.left = (e.clientX - d.dx) + 'px';
+      d.ghost.style.top = (e.clientY - d.dy) + 'px';
+      mark(e.clientX, e.clientY);
+    });
+    const end = e => {
+      if (!d || e.pointerId !== d.id) return;
+      cancelAnimationFrame(d.raf);
+      d.ghost.remove();
+      card.classList.remove('dragging-src');
+      document.querySelectorAll('.arr-card').forEach(c => c.classList.remove('drop-before', 'drop-after'));
+      const to = d.ins > from ? d.ins - 1 : d.ins;
+      d = null;
+      if (e.type === 'pointercancel' || to === from) return;
+      const r = M.moveMeasure(score, from, to);
+      arrangeCommit(r, r.moved);
+      toast(`Bar ${from + 1} moved to position ${to + 1}`);
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
   }
 
   // Seconds at the start of bar m (and its end).
@@ -874,7 +1086,7 @@
 
     // Tap on the main score selects the nearest note (or an empty bar).
     scoreWrap.addEventListener('click', e => {
-      if (selecting) return;
+      if (selecting || placing) return;
       const pos = hitTest(e.clientX, e.clientY);
       if (pos) setSel(pos, { scroll: false });
     });
@@ -965,7 +1177,12 @@
     on('ed-bank', () => { openSheet('bank'); renderBank(); });
     on('menu-bank', () => { closeSheets(); openSheet('bank'); renderBank(); });
     on('bank-close', closeSheets);
+    on('ed-arrange', openArrange);
+    on('menu-arrange', openArrange);
+    on('arr-close', closeSheets);
+    on('arr-add', () => arrangeCommit(M.addMeasureAfter(score, { m: score.measures.length - 1, s: 0, i: 0 }), score.measures.length));
     wireBoxSelect();
+    wirePlace();
     wireFan();
 
     on('btn-undo', undo);

@@ -234,6 +234,45 @@
     #sel-info { color: var(--muted); text-align: center; }
     #selbar button { min-width: 0; padding: 0; height: 50px; font-size: 1rem; }
 
+    /* ---------- Place a motif ---------- */
+    body.placing #score-wrap { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+    g.note.ghost, g.note.ghost *, g.chord.ghost * { color: #ffb454; fill: #ffb454; stroke: #ffb454; }
+    g.note.ghost { filter: drop-shadow(0 0 4px #ffb454); }
+    #placebar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+      background: var(--surface); border-top: 2px solid #ffb454;
+      box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    #placebar[hidden] { display: none; }
+    #place-title { font-weight: 600; text-align: center; }
+    #place-info { text-align: center; color: var(--muted); min-height: 1.3em; }
+    #place-info.bad { color: var(--accent); font-weight: 600; }
+    #placebar button { min-width: 0; padding: 0; height: 52px; font-size: 0.98rem; }
+    #placebar .place-ok { background: linear-gradient(#5ed17e, #2fb35a); color: #fff; border: 0; font-weight: 700; box-shadow: 0 3px 0 #1d7d3d; }
+    #placebar .place-ok:disabled { background: var(--surface-hover); color: var(--faint); box-shadow: none; }
+    #place-mode.on { background: var(--select-bg); border-color: var(--select); color: var(--select); }
+
+    /* ---------- Arrange bars ---------- */
+    .arr-hint { color: var(--muted); font-size: 0.92rem; }
+    #arr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .arr-card { min-width: 0; }
+    .arr-card { position: relative; border: 2px solid var(--border); border-radius: 12px; padding: 4px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; touch-action: pan-y; }
+    .arr-card.cur { border-color: var(--select); }
+    .arr-card.drop-before { box-shadow: -5px 0 0 0 #ffb454; }
+    .arr-card.drop-after { box-shadow: 5px 0 0 0 #ffb454; }
+    .arr-card.dragging-src { opacity: 0.3; }
+    .arr-top { display: flex; align-items: center; gap: 2px; }
+    .arr-num { font-weight: 700; padding: 0 4px; margin-right: auto; }
+    .arr-top button { min-width: 0; width: 34px; height: 34px; padding: 0; font-size: 1rem; border-radius: 8px; }
+    .arr-top .arr-handle { touch-action: none; cursor: grab; font-size: 1.2rem; background: var(--surface-hover); }
+    .arr-thumb { background: var(--bg); border-radius: 8px; min-height: 54px; display: flex; align-items: center; overflow: hidden; }
+    .arr-thumb svg { width: 100%; height: auto; max-height: 90px; }
+    .arr-thumb svg, .arr-thumb svg * { color: var(--ink); }
+    .arr-thumb svg { fill: var(--ink); }
+    .arr-float { position: fixed; z-index: 70; pointer-events: none; opacity: 0.92; transform: rotate(-3deg) scale(1.05); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+
     /* ---------- Motif bank ---------- */
     .bank-hint { color: var(--muted); font-size: 0.9rem; margin: -4px 2px 2px; }
     .bank-hint:empty { display: none; }
@@ -462,7 +501,7 @@
       <button id="ed-delbar">− Bar</button>
       <button id="ed-dupbar">⧉ Copy bar</button>
       <button id="ed-bank">📋 Paste</button>
-      <span></span><span></span><span></span>
+      <button id="ed-arrange">🧱 Bars</button><span></span><span></span>
     </div>
     <!-- Thumb zone: tools on the left, 5 big note handles on an arc at the right -->
     <div id="fan">
@@ -490,11 +529,12 @@
     <button id="menu-coach" class="sheet-item">💡 Coach</button>
     <button id="menu-voices" class="sheet-item">Voices…</button>
     <button id="menu-select" class="sheet-item">⬚ Select notes</button>
+    <button id="menu-arrange" class="sheet-item">🧱 Arrange bars</button>
     <button id="menu-bank" class="sheet-item">📋 Motif bank…</button>
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v25 · theory quest</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v26 · arrange</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -510,6 +550,28 @@
     <div id="bank-hint" class="bank-hint"></div>
     <div id="bank-list"></div>
     <div class="sheet-foot"><span>Saved on this device, for all pieces</span><button id="bank-close" class="sheet-done">Close</button></div>
+  </div>
+
+  <!-- Arrange bars -->
+  <div id="arrange" class="sheet" hidden>
+    <div class="sheet-title">🧱 Arrange bars</div>
+    <div class="arr-hint">Drag <b>⠿</b> to move a bar — the others shift along. <b>⧉</b> copies a bar right after itself. Tap a bar to open it.</div>
+    <div id="arr-grid"></div>
+    <button id="arr-add" class="sheet-item add">+ Empty bar at the end</button>
+    <div class="sheet-foot"><span>Every change can be undone with ↶</span><button id="arr-close" class="sheet-done">Done</button></div>
+  </div>
+
+  <!-- Place a motif -->
+  <div id="placebar" hidden>
+    <div id="place-title">📍 Drag on the music to place the motif</div>
+    <div id="place-info"></div>
+    <div class="grid5">
+      <button id="place-left" aria-label="One beat earlier">‹ beat</button>
+      <button id="place-right" aria-label="One beat later">beat ›</button>
+      <button id="place-mode" aria-pressed="true">Replace</button>
+      <button id="place-cancel">Cancel</button>
+      <button id="place-ok" class="place-ok">✓ Place</button>
+    </div>
   </div>
 
   <!-- Box-select bar -->
@@ -1185,10 +1247,10 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=25"></script>
-  <script src="theory.js?v=25"></script>
-  <script src="editor.js?v=25"></script>
-  <script src="game.js?v=25"></script>
+  <script src="model.js?v=26"></script>
+  <script src="theory.js?v=26"></script>
+  <script src="editor.js?v=26"></script>
+  <script src="game.js?v=26"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;

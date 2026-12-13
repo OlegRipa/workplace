@@ -582,10 +582,14 @@
     return { ...motif, format: 2, voices };
   }
 
-  // Paste: the motif's notes are ADDED from the selected note/spot on
-  // (top motif voice -> selected voice). Existing notes are not touched.
-  function pasteMotif(score, sel, motif) {
+  // Paste a motif with its earliest note at the selected note/spot (top
+  // motif voice -> selected voice). opts.replace (default): the notes
+  // underneath — in the time span each motif voice covers — are removed
+  // first, so nothing overlaps. With replace: false the notes are added.
+  // Returns { score, sel, ids } (ids = the pasted notes) or { error }.
+  function pasteMotif(score, sel, motif, opts = {}) {
     motif = normalizeMotif(motif);
+    const replace = opts.replace !== false;
     const maxRel = Math.max(...motif.voices.map(v => v.rel));
     if (sel.s + maxRel >= score.staves.length) {
       return { error: `This motif needs ${maxRel + 1} voices from here down` };
@@ -594,18 +598,45 @@
     const sc = clone(score);
     const T = sel.m * cap + selTime(score, sel);
     while (sc.measures.length * cap < T + motif.length) sc.measures.push(emptyMeasure(sc));
-    let firstId = null;
+    const placed = [];
     for (const v of motif.voices) {
+      if (!v.notes.length) continue;
       for (const x of v.notes) {
         const abs = T + x.at, m = Math.floor(abs / cap), start = abs - m * cap;
-        if (start + ticks(x) > cap) return { error: 'Here a note would cross a bar line — try pasting on a beat that lines up' };
+        if (start + ticks(x) > cap) return { error: "Doesn't fit here: a note would cross a bar line" };
+      }
+      const s = sel.s + v.rel;
+      if (replace) {
+        const from = T + Math.min(...v.notes.map(x => x.at));
+        const to = T + Math.max(...v.notes.map(x => x.at + ticks(x)));
+        sc.measures.forEach((mm, mi) => {
+          mm.staves[s] = mm.staves[s].filter(n => {
+            const a = mi * cap + n.start, b = a + ticks(n);
+            return b <= from || a >= to;          // keep only notes outside the span
+          });
+        });
+      }
+      for (const x of v.notes) {
+        const abs = T + x.at, m = Math.floor(abs / cap), start = abs - m * cap;
         const n = mkNote(start, x.dur, x.dots, x.step, x.oct, x.alter);
-        if (v.rel === 0 && (firstId === null || x.at === 0)) firstId = firstId || n.id;
-        sc.measures[m].staves[sel.s + v.rel].push(n);
+        sc.measures[m].staves[s].push(n);
+        placed.push({ n, rel: v.rel, at: x.at });
       }
     }
     sc.measures.forEach(m => m.staves.forEach(sortBar));
-    return { score: sc, sel: firstId ? selOfId(sc, firstId, sel) : sel };
+    const first = placed.filter(p => p.rel === 0).sort((a, b) => a.at - b.at)[0] || placed[0];
+    return { score: sc, sel: first ? selOfId(sc, first.n.id, sel) : sel, ids: placed.map(p => p.n.id) };
+  }
+
+  // Move bar `from` to position `to` (0-based); the bars in between shift.
+  function moveMeasure(score, from, to) {
+    const n = score.measures.length;
+    to = Math.max(0, Math.min(n - 1, to));
+    if (from === to) return { score };
+    const sc = clone(score);
+    const [bar_] = sc.measures.splice(from, 1);
+    sc.measures.splice(to, 0, bar_);
+    return { score: sc, moved: to };
   }
 
   function clearEvents(score, ids) {
@@ -731,7 +762,7 @@
     addNoteAt, addNoteAfter, addChordNote, deleteNote,
     addMeasureAfter, deleteMeasure, duplicateMeasure, isValid, clone,
     addVoice, removeVoice, moveVoice, updateVoice, nextVoicePreset, normalize,
-    extractMotif, pasteMotif, clearEvents, motifPreviewScore, normalizeMotif,
+    extractMotif, pasteMotif, clearEvents, motifPreviewScore, normalizeMotif, moveMeasure,
     tonicOf, newQuestScore, bassVoiceOf, bassBuddy, harmonizeBar, echoBar,
     mkNote, sortBar, shifted, newId,
   };
