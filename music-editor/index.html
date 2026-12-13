@@ -571,6 +571,7 @@
   <!-- Menu -->
   <div id="menu" class="sheet" hidden>
     <button id="menu-songs" class="sheet-item">📚 My songs · save · download</button>
+    <button id="menu-openfile" class="sheet-item">📂 Open MEI file…</button>
     <button id="menu-playback" class="sheet-item">▶ Playback: start bar · loop</button>
     <button id="menu-quest" class="sheet-item">🎮 Song Quest</button>
     <button id="menu-tools" class="sheet-item">🧰 Toolbox</button>
@@ -582,7 +583,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v29 · songs & loops</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v30 · open MEI</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -896,6 +897,7 @@
       $('menu-playback').addEventListener('click', () => { $('menu').hidden = true; openPlayback(); });
       $('ed-playopts').addEventListener('click', openPlayback);
       $('menu-songs').addEventListener('click', () => { $('menu').hidden = true; Library.open(); });
+      $('menu-openfile').addEventListener('click', () => { $('menu').hidden = true; $('backdrop').hidden = true; Library.openFile(); });
     }
 
     // Load a score (from the editor's model) for display and playback.
@@ -1454,11 +1456,11 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=29"></script>
-  <script src="theory.js?v=29"></script>
-  <script src="editor.js?v=29"></script>
-  <script src="game.js?v=29"></script>
-  <script src="library.js?v=29"></script>
+  <script src="model.js?v=30"></script>
+  <script src="theory.js?v=30"></script>
+  <script src="editor.js?v=30"></script>
+  <script src="game.js?v=30"></script>
+  <script src="library.js?v=30"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;
