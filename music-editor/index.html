@@ -129,12 +129,14 @@
       /* never cover the header (Play, undo, status): stop below it and
          leave a strip of the score visible */
       box-sizing: border-box;
-      max-height: calc(100vh - var(--header-h, 160px) - 64px);
-      max-height: calc(100dvh - var(--header-h, 160px) - 64px);
+      max-height: var(--panel-max, calc(100vh - 170px));
       overflow-y: auto;
       display: flex; flex-direction: column; gap: 8px;
     }
     #editor[hidden] { display: none; }
+    /* sections keep their size — squeezing the thumb zone threw its
+       absolutely placed buttons outside it (they floated over other rows) */
+    #editor > * { flex-shrink: 0; }
     #editor button { min-width: 0; padding: 0; height: 48px; font-size: 1.1rem; }
     #editor button.on { background: var(--select-bg); border-color: var(--select); color: var(--select); }
     .ed-top { display: flex; align-items: center; gap: 8px; }
@@ -146,7 +148,7 @@
     #zoom {
       position: relative;
       background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-      min-height: 130px; padding: 26px 0;   /* free strips above/below: swipe here to change bar */
+      padding: var(--zoom-pad, 26px) 0;   /* free strips above/below: swipe here to change bar */
       display: flex; align-items: center; justify-content: center;
       overflow: hidden;
       touch-action: none;             /* drags move notes, not the page */
@@ -176,12 +178,12 @@
       text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
       font-family: system-ui, -apple-system, sans-serif;
     }
-    #fan { position: relative; height: 240px; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #fan { position: relative; height: var(--fan-h, 240px); touch-action: none; user-select: none; -webkit-user-select: none; }
     #fan-tools {
       position: absolute; left: 0; top: 0; width: 120px;
       display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
     }
-    #fan-tools button { height: 54px !important; }
+    #fan-tools button { height: var(--tool-h, 54px) !important; }
     #fan-hint { position: absolute; left: 0; bottom: 2px; width: 120px; text-align: center; font-size: 0.72rem; color: var(--faint); pointer-events: none; }
     .handle {
       position: absolute; border-radius: 50%; padding: 0 !important; min-width: 0;
@@ -583,7 +585,7 @@
     <button id="btn-theme" class="sheet-item" type="button"></button>
     <button id="ed-reset" class="sheet-item">Start over with the sample piece</button>
     <a class="sheet-item" href="../">← Home</a>
-    <div class="sheet-foot"><span id="version">v30 · open MEI</span><button id="menu-close" class="sheet-done">Close</button></div>
+    <div class="sheet-foot"><span id="version">v31 · open MEI</span><button id="menu-close" class="sheet-done">Close</button></div>
   </div>
 
   <!-- Voices -->
@@ -1456,11 +1458,11 @@
   <!-- The ?v= number must change with every release (same as the version
        label in the menu): browsers cache scripts, and a new page with an
        old cached script breaks the editor. -->
-  <script src="model.js?v=30"></script>
-  <script src="theory.js?v=30"></script>
-  <script src="editor.js?v=30"></script>
-  <script src="game.js?v=30"></script>
-  <script src="library.js?v=30"></script>
+  <script src="model.js?v=31"></script>
+  <script src="theory.js?v=31"></script>
+  <script src="editor.js?v=31"></script>
+  <script src="game.js?v=31"></script>
+  <script src="library.js?v=31"></script>
   <script src="https://cdn.jsdelivr.net/npm/verovio@6.3.0/dist/verovio-toolkit-wasm.js"></script>
   <script>
     verovio.module.onRuntimeInitialized = init;

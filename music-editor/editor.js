@@ -212,21 +212,42 @@
     updateHandles(sc, sl);
   }
 
-  // Make the whole panel fit below the header without scrolling (so the
-  // thumb zone at the bottom stays on screen): shrink the zoomed bar if
-  // space is short.
+  // Make the whole panel fit below the header — sized from the real
+  // visible height (Safari's toolbars included): the space left after the
+  // fixed rows goes to the thumb zone first (170–240 px), then to the
+  // zoomed bar (70–210 px). On short screens the strip of score above the
+  // panel narrows from 64 to 24 px. Only if even the minimums don't fit
+  // (piano + ⋯ open on a small phone) does the panel scroll.
   function fitPanel() {
     if (panel.hidden) return;
     const root = document.documentElement;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     const header = document.querySelector('header').offsetHeight;
-    const avail = window.innerHeight - header - 64;
-    const svg = zoomEl.querySelector(':scope > svg');
-    const zoomNow = svg ? svg.getBoundingClientRect().height : 0;
-    const others = panel.scrollHeight - zoomNow;
-    const zmax = Math.max(80, Math.min(210, avail - others));
-    root.style.setProperty('--zoom-max', zmax + 'px');
-    document.body.style.paddingBottom = panel.offsetHeight + 'px';
+    // short screens: less score strip above the panel, slimmer swipe strips
+    const strip = vh < 600 ? 0 : vh < 720 ? 24 : 64;
+    const pad = vh < 600 ? 8 : vh < 720 ? 14 : 26;
+    root.style.setProperty('--zoom-pad', pad + 'px');
+    const avail = Math.max(300, vh - header - strip);
+    root.style.setProperty('--panel-max', avail + 'px');
+    const zoomBox = zoomEl.getBoundingClientRect().height;
+    const fanNow = $('fan').getBoundingClientRect().height;
+    const fixed = panel.scrollHeight - zoomBox - fanNow;         // tabs, rows, gaps, padding
+    const rest = avail - fixed - (2 * pad + 2);                   // for the zoomed bar + thumb zone
+    // the thumb zone keeps at least 220 px (big handles, no overlaps)
+    const fan = Math.max(220, Math.min(240, rest - 90));
+    const zoom = Math.max(70, Math.min(210, rest - fan));
+    root.style.setProperty('--fan-h', fan + 'px');
+    root.style.setProperty('--zoom-max', zoom + 'px');
+    root.style.setProperty('--tool-h', Math.min(54, Math.floor((fan - 34) / 3)) + 'px');
+    requestAnimationFrame(() => {
+      layoutHandles();
+      renderTips();                // the zoomed bar changed size: re-place the note numbers
+      // still too tall (piano + ⋯ on a small phone)? keep the thumb zone in view
+      if (panel.scrollHeight > panel.clientHeight + 1) panel.scrollTop = panel.scrollHeight;
+      document.body.style.paddingBottom = panel.offsetHeight + 'px';
+    });
   }
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => requestAnimationFrame(fitPanel));
   window.addEventListener('resize', () => requestAnimationFrame(fitPanel));
 
   function renderPanel() {
@@ -515,7 +536,8 @@
     const fan = $('fan');
     const W = fan.clientWidth, H = fan.clientHeight;
     if (!W) return;
-    const R = Math.max(120, Math.min(170, (W - 34 - 28 - 128) / 0.99));
+    // radius limited by the width (tools on the left) and by the height
+    const R = Math.max(100, Math.min(170, (W - 34 - 28 - 128) / 0.99, H - 34 - 32));
     const size = Math.min(58, R * 0.349 - 4);
     const cx = W - 34, cy = H - 34;
     handles.forEach((h, k) => {
