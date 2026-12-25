@@ -30,6 +30,8 @@
     #hint { position: absolute; left: calc(var(--label) + 8px); right: 8px; top: calc(var(--head) + 8px); z-index: 6;
       padding: 8px 12px; border-radius: 12px; background: rgba(35, 50, 74, 0.95); color: #cfe3ff; font-size: 0.92rem;
       display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+    #hint { pointer-events: none; }            /* touches go through to the grid… */
+    #hint button { pointer-events: auto; }     /* …except the close button */
     #hint b { color: #fff; }
     #hint button { min-height: 36px; min-width: 36px; margin-left: auto; background: transparent; border-color: #3c5376; }
     #hint[hidden] { display: none; }
@@ -40,12 +42,13 @@
     .labels div { height: var(--row); display: flex; align-items: center; justify-content: center;
       font-weight: 800; font-size: 1.05rem; border-bottom: 1px solid #1a1d24; }
     .labels small { font-weight: 600; font-size: 0.6rem; color: var(--faint); margin-left: 1px; }
-    #scroller { flex: 1; overflow-x: auto; overflow-y: hidden; position: relative; scrollbar-width: none; overscroll-behavior: contain; }
+    #scroller { flex: 1; overflow-x: auto; overflow-y: hidden; position: relative; scrollbar-width: none; overscroll-behavior: contain;
+      scroll-snap-type: x proximity; scroll-padding-left: 0; }
     #scroller::-webkit-scrollbar { display: none; }
     #board { position: relative; }
     /* block (bar) row: swipe here to scroll, tap to select a block */
     #heads { display: flex; height: var(--head); position: sticky; top: 0; touch-action: pan-x; }
-    .head { flex: none; width: calc(var(--col) * 4); height: var(--head); border-left: 2px solid var(--line);
+    .head { flex: none; width: calc(var(--col) * 4); height: var(--head); border-left: 3px solid #aab3c5; scroll-snap-align: start;
       display: flex; align-items: center; padding-left: 10px; gap: 6px; color: var(--muted); font-weight: 700; touch-action: pan-x; }
     .head .dots { display: flex; gap: 3px; }
     .head .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
@@ -54,8 +57,10 @@
     #grid { position: relative; touch-action: none; }
     .rowband { position: absolute; left: 0; height: var(--row); border-bottom: 1px solid #1a1d24; }
     .rowband.alt { background: rgba(255, 255, 255, 0.025); }
-    .bar { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--line); }
-    .beat { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #262a33; }
+    /* bar lines: bright and thick like on a staff; beats: light and dashed */
+    .bar { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #aab3c5; opacity: 0.85; }
+    .bar.end { width: 7px; margin-left: -7px; background: linear-gradient(90deg, #aab3c5 0 2px, transparent 2px 4px, #aab3c5 4px); }
+    .beat { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #2f3440; }
     .blocksel { position: absolute; top: 0; bottom: 0; background: rgba(78, 161, 255, 0.12); border: 2px solid rgba(78, 161, 255, 0.6); border-radius: 6px; pointer-events: none; }
     svg.contour { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
     .note { position: absolute; border-radius: 14px; display: flex; align-items: center; padding-left: 10px;
@@ -63,6 +68,26 @@
     .note.dim { opacity: 0.35; }
     .note.play { filter: brightness(1.35); transform: scale(1.06); }
     #playhead { position: absolute; top: 0; width: 3px; background: #fff; box-shadow: 0 0 10px #fff; pointer-events: none; display: none; z-index: 2; }
+
+    /* ---------- navigation strip: the whole song at a glance ---------- */
+    .nav { display: flex; align-items: center; gap: 6px; padding: 0 8px 6px; }
+    .nav button { min-width: 44px; height: 44px; min-height: 44px; font-size: 1.3rem; padding: 0; }
+    .nav #undo, .nav #redo { font-size: 1.2rem; }
+    /* hold-to-browse (like holding the space bar on a phone keyboard) */
+    #grid.browsing { filter: brightness(0.6); }
+    #browse { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 8; pointer-events: none;
+      background: rgba(20, 22, 28, 0.9); border: 2px solid #fff; color: #fff; font-weight: 800; font-size: 1.15rem;
+      padding: 10px 18px; border-radius: 16px; white-space: nowrap; }
+    #browse[hidden] { display: none; }
+    #map { flex: 1; position: relative; height: 44px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+      display: flex; overflow: hidden; touch-action: none; cursor: pointer; }
+    .mcell { flex: 1; min-width: 0; border-left: 2px solid #4a5163; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; position: relative; }
+    .mcell:first-child { border-left: 0; }
+    .mcell b { position: absolute; top: 1px; left: 3px; font-size: 0.6rem; color: var(--faint); font-weight: 700; }
+    .mcell i { display: block; height: 5px; border-radius: 3px; }
+    #mapwin { position: absolute; top: 0; bottom: 0; border: 2px solid #fff; border-radius: 8px; background: rgba(255,255,255,0.12); pointer-events: none; }
+    body.short .nav { padding-bottom: 4px; }
+    body.short .nav button, body.short #map { height: 40px; min-height: 40px; }
 
     /* ---------- bottom: everything in thumb reach ---------- */
     .dock { flex: none; background: var(--panel); border-top: 1px solid var(--line);
@@ -87,9 +112,8 @@
     .ctx { font-size: 0.85rem; color: var(--muted); text-align: center; margin: -2px 0 -4px; }
     /* short screens (e.g. iPhone SE in Safari): slimmer frame, big rows */
     body.short { --head: 36px; }
-    body.short .top { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
-    body.short .top h1 { font-size: 1rem; }
-    body.short .top button { min-height: 44px; }
+    body.short .top { display: none; }      /* every pixel goes to the grid */
+    body.short .nav { padding-top: calc(4px + env(safe-area-inset-top)); }
     body.short .main button { height: 52px; }
     body.short #ctx { display: none; }
     body.short .dock { gap: 8px; padding-top: 8px; }
@@ -103,11 +127,17 @@
   <div class="top">
     <a class="back" href="../" aria-label="Home">‹ Home</a>
     <h1>🎹 Note Lines</h1>
+  </div>
+  <div class="nav">
     <button id="undo" aria-label="Undo">↶</button>
+    <button id="prevbar" aria-label="Previous bar">‹</button>
+    <div id="map" role="slider" aria-label="Song overview: tap or drag to move"><div id="mapwin"></div></div>
+    <button id="nextbar" aria-label="Next bar">›</button>
     <button id="redo" aria-label="Redo">↷</button>
   </div>
   <div class="stage">
-    <div id="hint"><span>✍️ <b>Draw across the grid</b> to write notes. Stay on a row to make a note longer. <b>Tap a note</b> to remove it.</span><button id="hint-x" aria-label="Hide tip">✕</button></div>
+    <div id="browse" hidden>⇆ Browsing — slide, let go to stop</div>
+    <div id="hint"><span>✍️ <b>Draw across the grid</b> to write notes. Stay on a row for a longer note. <b>Tap a note</b> to remove it. To move along the song: the strip above, two fingers, or <b>press &amp; hold</b> then slide.</span><button id="hint-x" aria-label="Hide tip">✕</button></div>
     <div class="labels" id="labels"></div>
     <div id="scroller">
       <div id="board">
@@ -302,7 +332,7 @@ function render() {
   grid.style.height = (ROWS.length * row) + 'px';
   let html = '';
   ROWS.forEach((r, i) => { html += `<div class="rowband${i % 2 ? ' alt' : ''}" style="top:${i * row}px;width:${W}px"></div>`; });
-  for (let c = 0; c <= beats; c++) html += `<div class="${c % BEATS === 0 ? 'bar' : 'beat'}" style="left:${c * col}px"></div>`;
+  for (let c = 0; c <= beats; c++) html += `<div class="${c === beats ? 'bar end' : c % BEATS === 0 ? 'bar' : 'beat'}" style="left:${c * col}px"></div>`;
   if (selBlock !== null) html += `<div class="blocksel" style="left:${selBlock * BEATS * col}px;width:${BEATS * col}px"></div>`;
   // contour lines + notes (inactive lines first, dimmed)
   const order = S.lines.map((l, i) => i).sort((a, b) => (a === S.active) - (b === S.active));
@@ -322,7 +352,63 @@ function render() {
   svg += '</svg>';
   grid.innerHTML = html + svg + notes + '<div id="playhead"></div>';
   grid.querySelector('#playhead').style.height = (ROWS.length * row) + 'px';
+  renderMap();
 }
+
+// ================= Navigation =================
+// The map shows every bar; a white window marks what is on screen.
+// Tap a bar there to jump, drag along it to scroll, ‹ › step one bar.
+function renderMap() {
+  const map = $('map');
+  map.querySelectorAll('.mcell').forEach(c => c.remove());
+  for (let b = 0; b < S.bars; b++) {
+    const cell = document.createElement('div');
+    cell.className = 'mcell';
+    const used = S.lines.filter(l => !l.muted && l.notes.some(x => x.s < (b + 1) * BEATS && x.s + x.l > b * BEATS));
+    cell.innerHTML = `<b>${b + 1}</b>` + used.map(l => `<i style="background:${l.color}"></i>`).join('');
+    map.insertBefore(cell, $('mapwin'));
+  }
+  updateMapWindow();
+}
+function updateMapWindow() {
+  const total = S.bars * BEATS * COL();
+  const mw = $('map').clientWidth;
+  const left = Math.min(1, scroller.scrollLeft / total), width = Math.min(1, scroller.clientWidth / total);
+  Object.assign($('mapwin').style, { left: (left * mw) + 'px', width: Math.max(14, width * mw) + 'px' });
+}
+scroller.addEventListener('scroll', updateMapWindow, { passive: true });
+function scrollToBar(b, smooth = true) {
+  b = Math.max(0, Math.min(S.bars - 1, b));
+  scroller.scrollTo({ left: b * BEATS * COL(), behavior: smooth ? 'smooth' : 'auto' });
+}
+const currentBar = () => Math.round(scroller.scrollLeft / (BEATS * COL()));
+$('prevbar').addEventListener('click', () => scrollToBar(currentBar() - 1));
+$('nextbar').addEventListener('click', () => scrollToBar(currentBar() + 1));
+(() => {
+  const map = $('map');
+  let drag = null;
+  const barAt = x => { const r = map.getBoundingClientRect(); return Math.floor(((x - r.left) / r.width) * S.bars); };
+  // dragging: the window follows the finger (centred under it)
+  const follow = x => {
+    const r = map.getBoundingClientRect(), total = S.bars * BEATS * COL();
+    const frac = Math.min(1, Math.max(0, (x - r.left) / r.width));
+    scroller.scrollLeft = frac * total - scroller.clientWidth / 2;
+  };
+  map.addEventListener('pointerdown', e => { e.preventDefault(); drag = { id: e.pointerId, x0: e.clientX, moved: false }; map.setPointerCapture(e.pointerId); });
+  map.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x0) < 8) return;
+    drag.moved = true; scroller.style.scrollSnapType = 'none'; follow(e.clientX);
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    scroller.style.scrollSnapType = '';
+    if (!drag.moved) scrollToBar(barAt(e.clientX));      // tap: jump to that bar
+    drag = null;
+  };
+  map.addEventListener('pointerup', end);
+  map.addEventListener('pointercancel', end);
+})();
 
 function renderDock() {
   const box = $('lines');
@@ -374,17 +460,64 @@ function put(beat, deg, extend) {
   ln.notes.push({ s: beat, l: 1, d: deg });
   return true;
 }
+// ---- hold to browse ----
+let holdTimer = null, browse = null;
+function startBrowse(id) {
+  holdTimer = null;
+  if (!stroke || stroke.id !== id || pan) return;
+  S = past.pop();                    // the touch was not meant to write a note
+  stroke = null;
+  render();
+  browse = { id, x0: fingers.get(id) ? fingers.get(id).x : 0, s0: scroller.scrollLeft };
+  scroller.style.scrollSnapType = 'none';
+  grid.classList.add('browsing');
+  $('browse').hidden = false;
+}
+function endBrowse() {
+  browse = null;
+  grid.classList.remove('browsing');
+  $('browse').hidden = true;
+  scroller.style.scrollSnapType = '';
+  scrollToBar(currentBar());         // settle on the nearest bar
+}
+
+// Two fingers on the grid scroll it sideways; the stroke the first finger
+// started is undone, so nothing gets drawn by accident.
+const fingers = new Map();
+let pan = null;
+const avgX = () => [...fingers.values()].reduce((a, p) => a + p.x, 0) / fingers.size;
 grid.addEventListener('pointerdown', e => {
+  fingers.set(e.pointerId, { x: e.clientX });
+  if (fingers.size === 2) {
+    clearTimeout(holdTimer); holdTimer = null;
+    if (browse) endBrowse();
+    if (stroke) { S = past.pop(); stroke = null; render(); }
+    pan = { x0: avgX(), s0: scroller.scrollLeft };
+    scroller.style.scrollSnapType = 'none';
+    try { grid.setPointerCapture(e.pointerId); } catch (err) {}
+    return;
+  }
+  if (pan) return;
   const c = cellAt(e); if (!c) return;
   e.preventDefault();
   grid.setPointerCapture(e.pointerId);
   hideHint();
   snapshot();
   const existing = noteAt(line(), c.beat);
-  stroke = { id: e.pointerId, start: c.beat, last: c, moved: false, tapRemove: existing && existing.d === c.deg ? existing : null };
+  stroke = { id: e.pointerId, start: c.beat, last: c, moved: false, tapRemove: existing && existing.d === c.deg ? existing : null, x0: e.clientX, y0: e.clientY };
+  // press and hold without moving → browse the song (like holding the space bar)
+  holdTimer = setTimeout(() => startBrowse(e.pointerId), 380);
   if (!stroke.tapRemove) { put(c.beat, c.deg, false); playNote(midiOf(c.deg, line().oct)); render(); }
 });
 grid.addEventListener('pointermove', e => {
+  if (fingers.has(e.pointerId)) fingers.get(e.pointerId).x = e.clientX;
+  if (pan) { scroller.scrollLeft = pan.s0 - (avgX() - pan.x0); return; }
+  if (browse && e.pointerId === browse.id) {
+    // finger right = forward, ~3x faster than the finger so a thumb covers bars
+    scroller.scrollLeft = browse.s0 + (e.clientX - browse.x0) * 3;
+    return;
+  }
+  if (stroke && e.pointerId === stroke.id && holdTimer && Math.hypot(e.clientX - stroke.x0, e.clientY - stroke.y0) > 8) { clearTimeout(holdTimer); holdTimer = null; }
   if (!stroke || e.pointerId !== stroke.id) return;
   const c = cellAt(e); if (!c) return;
   if (c.beat === stroke.last.beat && c.deg === stroke.last.deg) return;
@@ -408,6 +541,10 @@ grid.addEventListener('pointermove', e => {
   render();
 });
 const endStroke = e => {
+  fingers.delete(e.pointerId);
+  clearTimeout(holdTimer); holdTimer = null;
+  if (browse && e.pointerId === browse.id) { endBrowse(); return; }
+  if (pan) { if (!fingers.size) { pan = null; scroller.style.scrollSnapType = ''; } return; }
   if (!stroke || e.pointerId !== stroke.id) return;
   if (stroke.tapRemove && !stroke.moved) {
     const ln = line(); ln.notes = ln.notes.filter(x => x !== stroke.tapRemove);
