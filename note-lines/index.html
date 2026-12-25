@@ -70,8 +70,8 @@
     #playhead { position: absolute; top: 0; width: 3px; background: #fff; box-shadow: 0 0 10px #fff; pointer-events: none; display: none; z-index: 2; }
 
     /* ---------- navigation strip: the whole song at a glance ---------- */
-    .nav { display: flex; align-items: center; gap: 6px; padding: 0 8px 6px; }
-    .nav button { min-width: 44px; height: 44px; min-height: 44px; font-size: 1.3rem; padding: 0; }
+    .nav { display: flex; align-items: center; gap: 6px; }
+    .nav button { min-width: 48px; height: 48px; min-height: 48px; font-size: 1.3rem; padding: 0; }
     .nav #undo, .nav #redo { font-size: 1.2rem; }
     /* hold-to-browse (like holding the space bar on a phone keyboard) */
     #grid.browsing { filter: brightness(0.6); }
@@ -79,15 +79,14 @@
       background: rgba(20, 22, 28, 0.9); border: 2px solid #fff; color: #fff; font-weight: 800; font-size: 1.15rem;
       padding: 10px 18px; border-radius: 16px; white-space: nowrap; }
     #browse[hidden] { display: none; }
-    #map { flex: 1; position: relative; height: 44px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+    #map { flex: 1; position: relative; height: 48px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
       display: flex; overflow: hidden; touch-action: none; cursor: pointer; }
     .mcell { flex: 1; min-width: 0; border-left: 2px solid #4a5163; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; position: relative; }
     .mcell:first-child { border-left: 0; }
     .mcell b { position: absolute; top: 1px; left: 3px; font-size: 0.6rem; color: var(--faint); font-weight: 700; }
     .mcell i { display: block; height: 5px; border-radius: 3px; }
     #mapwin { position: absolute; top: 0; bottom: 0; border: 2px solid #fff; border-radius: 8px; background: rgba(255,255,255,0.12); pointer-events: none; }
-    body.short .nav { padding-bottom: 4px; }
-    body.short .nav button, body.short #map { height: 40px; min-height: 40px; }
+    body.short .nav button, body.short #map { height: 44px; min-height: 44px; }
 
     /* ---------- bottom: everything in thumb reach ---------- */
     .dock { flex: none; background: var(--panel); border-top: 1px solid var(--line);
@@ -113,7 +112,7 @@
     /* short screens (e.g. iPhone SE in Safari): slimmer frame, big rows */
     body.short { --head: 36px; }
     body.short .top { display: none; }      /* every pixel goes to the grid */
-    body.short .nav { padding-top: calc(4px + env(safe-area-inset-top)); }
+    body.short .stage { margin-top: env(safe-area-inset-top); }
     body.short .main button { height: 52px; }
     body.short #ctx { display: none; }
     body.short .dock { gap: 8px; padding-top: 8px; }
@@ -128,16 +127,9 @@
     <a class="back" href="../" aria-label="Home">‹ Home</a>
     <h1>🎹 Note Lines</h1>
   </div>
-  <div class="nav">
-    <button id="undo" aria-label="Undo">↶</button>
-    <button id="prevbar" aria-label="Previous bar">‹</button>
-    <div id="map" role="slider" aria-label="Song overview: tap or drag to move"><div id="mapwin"></div></div>
-    <button id="nextbar" aria-label="Next bar">›</button>
-    <button id="redo" aria-label="Redo">↷</button>
-  </div>
   <div class="stage">
     <div id="browse" hidden>⇆ Browsing — slide, let go to stop</div>
-    <div id="hint"><span>✍️ <b>Draw across the grid</b> to write notes. Stay on a row for a longer note. <b>Tap a note</b> to remove it. To move along the song: the strip above, two fingers, or <b>press &amp; hold</b> then slide.</span><button id="hint-x" aria-label="Hide tip">✕</button></div>
+    <div id="hint"><span>✍️ <b>Draw across the grid</b> to write notes. Stay on a row for a longer note. <b>Tap a note</b> to remove it. To move along the song: the strip below, two fingers, or <b>press &amp; hold</b> then slide.</span><button id="hint-x" aria-label="Hide tip">✕</button></div>
     <div class="labels" id="labels"></div>
     <div id="scroller">
       <div id="board">
@@ -162,6 +154,13 @@
       <button id="l-octdn">Octave ⏬</button>
       <button id="l-mute">Mute</button>
       <button id="l-del">Delete</button>
+    </div>
+    <div class="nav">
+      <button id="undo" aria-label="Undo">↶</button>
+      <button id="prevbar" aria-label="Previous bar">‹</button>
+      <div id="map" role="slider" aria-label="Song overview: tap or drag to move"><div id="mapwin"></div></div>
+      <button id="nextbar" aria-label="Next bar">›</button>
+      <button id="redo" aria-label="Redo">↷</button>
     </div>
     <div class="row main">
       <button id="down" aria-label="Move line lower">▼</button>
