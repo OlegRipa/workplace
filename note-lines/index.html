@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161c">
+  <title>Note Lines</title>
+  <style>
+    :root {
+      --bg: #14161c; --panel: #1d2028; --panel2: #262a34; --line: #333846;
+      --text: #eef0f4; --muted: #9aa1ae; --faint: #646b78; --accent: #4ea1ff;
+      --col: 64px;            /* one beat */
+      --row: 52px;            /* one note row (set from the screen height) */
+      --label: 46px;          /* note-name column */
+      --head: 44px;           /* block (bar) row */
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    button { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--panel2);
+      border-radius: 14px; min-height: 48px; min-width: 48px; cursor: pointer; touch-action: manipulation; }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; }
+
+    /* ---------- top bar: only what you need at a glance ---------- */
+    .top { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
+    .top h1 { font-size: 1.15rem; margin: 0 auto 0 2px; font-weight: 700; letter-spacing: .2px; }
+    .top .back { color: var(--muted); text-decoration: none; font-size: 0.9rem; }
+    #hint { position: absolute; left: calc(var(--label) + 8px); right: 8px; top: calc(var(--head) + 8px); z-index: 6;
+      padding: 8px 12px; border-radius: 12px; background: rgba(35, 50, 74, 0.95); color: #cfe3ff; font-size: 0.92rem;
+      display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+    #hint b { color: #fff; }
+    #hint button { min-height: 36px; min-width: 36px; margin-left: auto; background: transparent; border-color: #3c5376; }
+    #hint[hidden] { display: none; }
+
+    /* ---------- the grid ---------- */
+    .stage { flex: 1; display: flex; min-height: 0; position: relative; }
+    .labels { width: var(--label); flex: none; padding-top: var(--head); background: var(--bg); z-index: 3; }
+    .labels div { height: var(--row); display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.05rem; border-bottom: 1px solid #1a1d24; }
+    .labels small { font-weight: 600; font-size: 0.6rem; color: var(--faint); margin-left: 1px; }
+    #scroller { flex: 1; overflow-x: auto; overflow-y: hidden; position: relative; scrollbar-width: none; overscroll-behavior: contain; }
+    #scroller::-webkit-scrollbar { display: none; }
+    #board { position: relative; }
+    /* block (bar) row: swipe here to scroll, tap to select a block */
+    #heads { display: flex; height: var(--head); position: sticky; top: 0; touch-action: pan-x; }
+    .head { flex: none; width: calc(var(--col) * 4); height: var(--head); border-left: 2px solid var(--line);
+      display: flex; align-items: center; padding-left: 10px; gap: 6px; color: var(--muted); font-weight: 700; touch-action: pan-x; }
+    .head .dots { display: flex; gap: 3px; }
+    .head .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+    .head.sel { background: #2b3a52; color: #fff; }
+    .head.add { width: 120px; justify-content: center; padding: 0; color: var(--accent); border-left-style: dashed; }
+    #grid { position: relative; touch-action: none; }
+    .rowband { position: absolute; left: 0; height: var(--row); border-bottom: 1px solid #1a1d24; }
+    .rowband.alt { background: rgba(255, 255, 255, 0.025); }
+    .bar { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--line); }
+    .beat { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #262a33; }
+    .blocksel { position: absolute; top: 0; bottom: 0; background: rgba(78, 161, 255, 0.12); border: 2px solid rgba(78, 161, 255, 0.6); border-radius: 6px; pointer-events: none; }
+    svg.contour { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+    .note { position: absolute; border-radius: 14px; display: flex; align-items: center; padding-left: 10px;
+      font-weight: 800; font-size: 0.95rem; color: #111; box-shadow: 0 2px 0 rgba(0,0,0,.35); pointer-events: none; }
+    .note.dim { opacity: 0.35; }
+    .note.play { filter: brightness(1.35); transform: scale(1.06); }
+    #playhead { position: absolute; top: 0; width: 3px; background: #fff; box-shadow: 0 0 10px #fff; pointer-events: none; display: none; z-index: 2; }
+
+    /* ---------- bottom: everything in thumb reach ---------- */
+    .dock { flex: none; background: var(--panel); border-top: 1px solid var(--line);
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+    #lines { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+    #lines::-webkit-scrollbar { display: none; }
+    .chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-radius: 24px; font-weight: 700; }
+    .chip i { width: 14px; height: 14px; border-radius: 50%; }
+    .chip.on { border-width: 3px; }
+    .chip.muted { opacity: 0.45; text-decoration: line-through; }
+    .chip.add { color: var(--accent); border-style: dashed; }
+    .row { display: grid; gap: 8px; }
+    .main { grid-template-columns: 1fr 1fr 1.6fr 1fr 1fr; }
+    .main button { height: 60px; font-size: 1.5rem; }
+    #play { background: linear-gradient(#5ed17e, #2fb35a); border: 0; color: #fff; font-weight: 800; font-size: 1.35rem; box-shadow: 0 4px 0 #1d7d3d; }
+    #play.stop { background: linear-gradient(#ff8a80, #e5534b); box-shadow: 0 4px 0 #9c2f29; }
+    .blockbar { grid-template-columns: 1.2fr 1fr 1fr 1fr 1fr; }
+    .blockbar button { height: 52px; font-size: 1rem; }
+    .blockbar[hidden], .linebar[hidden] { display: none; }
+    .linebar { grid-template-columns: repeat(4, 1fr); }
+    .linebar button { height: 52px; font-size: 0.95rem; }
+    .ctx { font-size: 0.85rem; color: var(--muted); text-align: center; margin: -2px 0 -4px; }
+    /* short screens (e.g. iPhone SE in Safari): slimmer frame, big rows */
+    body.short { --head: 36px; }
+    body.short .top { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
+    body.short .top h1 { font-size: 1rem; }
+    body.short .top button { min-height: 44px; }
+    body.short .main button { height: 52px; }
+    body.short #ctx { display: none; }
+    body.short .dock { gap: 8px; padding-top: 8px; }
+    body.short .dock.has-bar #lines { display: none; }   /* block/line tools take the tabs' place */
+    #toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+      padding: 10px 16px; border-radius: 12px; font-weight: 600; z-index: 20; pointer-events: none; max-width: 90vw; text-align: center; }
+    #toast[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <a class="back" href="../" aria-label="Home">‹ Home</a>
+    <h1>🎹 Note Lines</h1>
+    <button id="undo" aria-label="Undo">↶</button>
+    <button id="redo" aria-label="Redo">↷</button>
+  </div>
+  <div class="stage">
+    <div id="hint"><span>✍️ <b>Draw across the grid</b> to write notes. Stay on a row to make a note longer. <b>Tap a note</b> to remove it.</span><button id="hint-x" aria-label="Hide tip">✕</button></div>
+    <div class="labels" id="labels"></div>
+    <div id="scroller">
+      <div id="board">
+        <div id="heads"></div>
+        <div id="grid"><div id="playhead"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dock">
+    <div id="lines" role="tablist" aria-label="Lines"></div>
+    <div class="ctx" id="ctx"></div>
+    <div class="row blockbar" id="blockbar" hidden>
+      <button id="b-copy">⧉ Copy</button>
+      <button id="b-left" aria-label="Move block left">◀</button>
+      <button id="b-right" aria-label="Move block right">▶</button>
+      <button id="b-del" aria-label="Delete block">🗑</button>
+      <button id="b-done">Done</button>
+    </div>
+    <div class="row linebar" id="linebar" hidden>
+      <button id="l-octup">Octave ⏫</button>
+      <button id="l-octdn">Octave ⏬</button>
+      <button id="l-mute">Mute</button>
+      <button id="l-del">Delete</button>
+    </div>
+    <div class="row main">
+      <button id="down" aria-label="Move line lower">▼</button>
+      <button id="up" aria-label="Move line higher">▲</button>
+      <button id="play">▶ Play</button>
+      <button id="clearline" aria-label="Clear line">⌫</button>
+      <button id="more" aria-label="Line options">⋯</button>
+    </div>
+  </div>
+  <div id="toast" hidden></div>
+
+<script>
+'use strict';
+// ================= Model =================
+// Rows: one octave of C major (do re mi fa sol la si do), high at the top.
+// One octave keeps every row big; each line can be moved an octave up/down.
+const ROWS = [ // top → bottom
+  { n: 'C', o: 5 }, { n: 'B', o: 4 }, { n: 'A', o: 4 }, { n: 'G', o: 4 },
+  { n: 'F', o: 4 }, { n: 'E', o: 4 }, { n: 'D', o: 4 }, { n: 'C', o: 4 },
+];
+const PITCH_COLOR = { C: '#ff6b6b', D: '#ff9f43', E: '#ffd93d', F: '#6bdc7a', G: '#3cc9c9', A: '#5b8dff', B: '#b77dff' };
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const LINE_COLORS = ['#ffcc33', '#4ea1ff', '#ff7eb6', '#7be38f', '#c39bff', '#ffa45c'];
+const BEATS = 4;                  // per block (bar)
+const KEY = 'note-lines-v1';
+
+// deg: 0 = bottom row (C4) … 7 = top row (C5); line.oct shifts the sound
+const degToRow = d => ROWS.length - 1 - d;
+function midiOf(deg, oct) {
+  const r = ROWS[degToRow(deg)];
+  return 12 * (r.o + 1 + oct) + SEMI[r.n];
+}
+
+function sample() {
+  // "Twinkle, Twinkle, Little Star" (traditional) — melody + bass
+  const n = (s, l, d) => ({ s, l, d });
+  return {
+    bars: 8, tempo: 100, active: 0,
+    lines: [
+      { name: 'Melody', color: LINE_COLORS[0], oct: 0, muted: false, notes: [
+        n(0, 1, 0), n(1, 1, 0), n(2, 1, 4), n(3, 1, 4), n(4, 1, 5), n(5, 1, 5), n(6, 2, 4),
+        n(8, 1, 3), n(9, 1, 3), n(10, 1, 2), n(11, 1, 2), n(12, 1, 1), n(13, 1, 1), n(14, 2, 0)] },
+      { name: 'Bass', color: LINE_COLORS[1], oct: -1, muted: false, notes: [
+        n(0, 4, 0), n(4, 2, 3), n(6, 2, 0), n(8, 2, 3), n(10, 2, 0), n(12, 2, 4), n(14, 2, 0)] },
+    ],
+  };
+}
+let S = load();
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.lines) && s.lines.length) return s; } catch (e) {}
+  return sample();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+const clone = o => JSON.parse(JSON.stringify(o));
+const line = () => S.lines[S.active];
+
+// one note per beat per line: writing at a beat cuts whatever was there
+function carve(notes, from, to) {         // remove [from, to) from a line's notes
+  const out = [];
+  for (const x of notes) {
+    const a = x.s, b = x.s + x.l;
+    if (b <= from || a >= to) { out.push(x); continue; }
+    if (a < from) out.push({ s: a, l: from - a, d: x.d });
+    if (b > to) out.push({ s: to, l: b - to, d: x.d });
+  }
+  return out;
+}
+const noteAt = (ln, beat) => ln.notes.find(x => beat >= x.s && beat < x.s + x.l);
+
+// ================= History =================
+let past = [], future = [];
+function snapshot() { past.push(clone(S)); if (past.length > 300) past.shift(); future = []; }
+function undo() { if (!past.length) return; future.push(clone(S)); S = past.pop(); afterChange(); }
+function redo() { if (!future.length) return; past.push(clone(S)); S = future.pop(); afterChange(); }
+function afterChange() { save(); render(); }
+
+// ================= Audio (piano samples, plays even on silent mode) =================
+let ctx = null, master = null;
+if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+function audio() {
+  if (!ctx || ctx.state === 'closed') {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
+  }
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  return ctx;
+}
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, () => audio(), { capture: true, passive: true }));
+const NAMES = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
+const bufs = {}, loading = {};
+const sampleFor = m => 21 + Math.round((Math.min(108, Math.max(21, m)) - 21) / 3) * 3;
+function loadSample(sm) {
+  if (!loading[sm]) {
+    const name = NAMES[sm % 12] + (Math.floor(sm / 12) - 1);
+    loading[sm] = fetch(`../music-editor/piano/${name}.mp3`).then(r => r.arrayBuffer())
+      .then(d => new Promise((ok, no) => audio().decodeAudioData(d, ok, no))).then(b => (bufs[sm] = b));
+  }
+  return loading[sm];
+}
+// preload the whole range the grid can play (3 octaves around)
+for (let m = 45; m <= 90; m += 3) loadSample(sampleFor(m)).catch(() => {});
+let voices = [];
+function playNote(midi, when, dur) {
+  const sm = sampleFor(midi), b = bufs[sm];
+  if (!b) { loadSample(sm); return; }
+  const c = audio(), src = c.createBufferSource(), g = c.createGain();
+  src.buffer = b; src.playbackRate.value = Math.pow(2, (midi - sm) / 12);
+  src.connect(g).connect(master);
+  const t = when ?? c.currentTime + 0.005, end = t + Math.max(0.12, dur ?? 0.45);
+  g.gain.setValueAtTime(1, t); g.gain.setValueAtTime(1, end); g.gain.setTargetAtTime(0, end, 0.05);
+  src.start(t); src.stop(end + 0.3);
+  voices.push(src);
+}
+
+// ================= Layout =================
+const $ = id => document.getElementById(id);
+const scroller = $('scroller'), grid = $('grid'), heads = $('heads');
+let selBlock = null;            // selected block (bar) index or null
+// Rows fill exactly the space between the top bar and the dock, so the
+// grid never slides under the controls.
+function sizes() {
+  document.body.classList.toggle('short', window.innerHeight < 700);
+  const stage = document.querySelector('.stage').clientHeight;
+  const head = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head'));
+  const row = Math.max(40, Math.min(80, Math.floor((stage - head) / ROWS.length)));
+  document.documentElement.style.setProperty('--row', row + 'px');
+  return row;
+}
+const COL = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--col'));
+const ROW = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row'));
+
+// A tap = finger down and up with almost no movement. Used on the block
+// row, which also scrolls sideways: browsers often drop the "click" there
+// after a swipe, so a plain click handler would sometimes ignore taps.
+function onTap(el, fn) {
+  let d = null;
+  el.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+  el.addEventListener('pointerup', e => {
+    if (d && e.pointerId === d.id && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) fn();
+    d = null;
+  });
+  el.addEventListener('pointercancel', () => { d = null; });
+}
+
+// ================= Render =================
+function render() {
+  renderDock();            // the dock's height decides how tall the rows can be
+  sizes();
+  const col = COL(), row = ROW(), beats = S.bars * BEATS, W = beats * col;
+  // note names on the left
+  $('labels').innerHTML = ROWS.map(r => `<div style="color:${PITCH_COLOR[r.n]}">${r.n}<small>${r.o + line().oct}</small></div>`).join('');
+  // blocks row
+  heads.innerHTML = '';
+  for (let b = 0; b < S.bars; b++) {
+    const h = document.createElement('div');
+    h.className = 'head' + (selBlock === b ? ' sel' : '');
+    const used = S.lines.some(l => l.notes.some(x => x.s < (b + 1) * BEATS && x.s + x.l > b * BEATS));
+    h.innerHTML = `${b + 1}<span class="dots">${used ? S.lines.filter(l => l.notes.some(x => x.s < (b + 1) * BEATS && x.s + x.l > b * BEATS)).map(l => `<i style="background:${l.color}"></i>`).join('') : ''}</span>`;
+    onTap(h, () => { selBlock = selBlock === b ? null : b; render(); });
+    heads.appendChild(h);
+  }
+  const add = document.createElement('div');
+  add.className = 'head add'; add.textContent = '＋ Block';
+  onTap(add, () => { snapshot(); S.bars++; afterChange(); scroller.scrollTo({ left: S.bars * BEATS * col, behavior: 'smooth' }); });
+  heads.appendChild(add);
+  // grid background
+  grid.style.width = (W + 120) + 'px';
+  grid.style.height = (ROWS.length * row) + 'px';
+  let html = '';
+  ROWS.forEach((r, i) => { html += `<div class="rowband${i % 2 ? ' alt' : ''}" style="top:${i * row}px;width:${W}px"></div>`; });
+  for (let c = 0; c <= beats; c++) html += `<div class="${c % BEATS === 0 ? 'bar' : 'beat'}" style="left:${c * col}px"></div>`;
+  if (selBlock !== null) html += `<div class="blocksel" style="left:${selBlock * BEATS * col}px;width:${BEATS * col}px"></div>`;
+  // contour lines + notes (inactive lines first, dimmed)
+  const order = S.lines.map((l, i) => i).sort((a, b) => (a === S.active) - (b === S.active));
+  let svg = `<svg class="contour" width="${W}" height="${ROWS.length * row}">`;
+  let notes = '';
+  for (const li of order) {
+    const ln = S.lines[li], on = li === S.active;
+    const pts = [...ln.notes].sort((a, b) => a.s - b.s);
+    if (pts.length > 1) {
+      svg += `<polyline fill="none" stroke="${ln.color}" stroke-width="${on ? 4 : 2}" stroke-linecap="round" stroke-linejoin="round" opacity="${on ? 0.55 : 0.2}" points="${pts.map(x => `${(x.s + x.l / 2) * col},${(degToRow(x.d) + 0.5) * row}`).join(' ')}"/>`;
+    }
+    for (const x of pts) {
+      const r = ROWS[degToRow(x.d)];
+      notes += `<div class="note${on ? '' : ' dim'}" data-l="${li}" data-s="${x.s}" style="left:${x.s * col + 3}px;top:${degToRow(x.d) * row + 5}px;width:${x.l * col - 6}px;height:${row - 10}px;background:${ln.color}">${on ? r.n : ''}</div>`;
+    }
+  }
+  svg += '</svg>';
+  grid.innerHTML = html + svg + notes + '<div id="playhead"></div>';
+  grid.querySelector('#playhead').style.height = (ROWS.length * row) + 'px';
+}
+
+function renderDock() {
+  const box = $('lines');
+  box.innerHTML = '';
+  S.lines.forEach((ln, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (i === S.active ? ' on' : '') + (ln.muted ? ' muted' : '');
+    b.style.borderColor = i === S.active ? ln.color : '';
+    b.innerHTML = `<i style="background:${ln.color}"></i>${ln.name}`;
+    b.addEventListener('click', () => {
+      if (i === S.active) { $('linebar').hidden = !$('linebar').hidden; render(); return; }
+      S.active = i; $('linebar').hidden = true; save(); render();
+    });
+    box.appendChild(b);
+  });
+  const add = document.createElement('button');
+  add.className = 'chip add'; add.textContent = '＋ Line';
+  add.addEventListener('click', addLine);
+  box.appendChild(add);
+  $('blockbar').hidden = selBlock === null;
+  document.querySelector('.dock').classList.toggle('has-bar', selBlock !== null || !$('linebar').hidden);
+  $('l-mute').textContent = line().muted ? 'Unmute' : 'Mute';
+  $('l-del').disabled = S.lines.length < 2;
+  $('ctx').textContent = selBlock !== null
+    ? `Block ${selBlock + 1} selected — ▲▼ move “${line().name}” in this block only`
+    : `▲▼ move the whole “${line().name}” line`;
+  $('undo').disabled = !past.length; $('redo').disabled = !future.length;
+}
+
+// ================= Drawing with a finger =================
+// Drag across the grid: each beat you pass gets a note on the row under
+// your finger. Staying on a row makes the note longer. A tap on a note
+// of the current line removes it; a tap on an empty spot adds one.
+let stroke = null;
+function cellAt(e) {
+  const r = grid.getBoundingClientRect();
+  const beat = Math.floor((e.clientX - r.left) / COL());
+  const rowI = Math.floor((e.clientY - r.top) / ROW());
+  if (beat < 0 || beat >= S.bars * BEATS || rowI < 0 || rowI >= ROWS.length) return null;
+  return { beat, deg: ROWS.length - 1 - rowI };
+}
+function put(beat, deg, extend) {
+  const ln = line();
+  if (extend) {                         // same row, next beat: lengthen the last note
+    const last = ln.notes.find(x => x.s + x.l === beat && x.d === deg && x.s >= stroke.start);
+    if (last) { ln.notes = carve(ln.notes.filter(x => x !== last), beat, beat + 1); last.l++; ln.notes.push(last); return false; }
+  }
+  ln.notes = carve(ln.notes, beat, beat + 1);
+  ln.notes.push({ s: beat, l: 1, d: deg });
+  return true;
+}
+grid.addEventListener('pointerdown', e => {
+  const c = cellAt(e); if (!c) return;
+  e.preventDefault();
+  grid.setPointerCapture(e.pointerId);
+  hideHint();
+  snapshot();
+  const existing = noteAt(line(), c.beat);
+  stroke = { id: e.pointerId, start: c.beat, last: c, moved: false, tapRemove: existing && existing.d === c.deg ? existing : null };
+  if (!stroke.tapRemove) { put(c.beat, c.deg, false); playNote(midiOf(c.deg, line().oct)); render(); }
+});
+grid.addEventListener('pointermove', e => {
+  if (!stroke || e.pointerId !== stroke.id) return;
+  const c = cellAt(e); if (!c) return;
+  if (c.beat === stroke.last.beat && c.deg === stroke.last.deg) return;
+  stroke.moved = true;
+  if (stroke.tapRemove) { stroke.tapRemove = null; put(stroke.start, stroke.last.deg, false); }
+  if (c.beat > stroke.last.beat) {
+    // fill every beat between (fast swipes skip cells)
+    for (let b = stroke.last.beat + 1; b <= c.beat; b++) {
+      const fresh = put(b, c.deg, c.deg === stroke.last.deg);
+      if (fresh || c.deg !== stroke.last.deg) playNote(midiOf(c.deg, line().oct));
+    }
+  } else if (c.beat === stroke.last.beat) {
+    // moved up/down within the same beat: change that note's pitch
+    const n = noteAt(line(), c.beat);
+    if (n && n.s === c.beat && n.l === 1) n.d = c.deg; else put(c.beat, c.deg, false);
+    playNote(midiOf(c.deg, line().oct));
+  } else {
+    put(c.beat, c.deg, false); playNote(midiOf(c.deg, line().oct));
+  }
+  stroke.last = c;
+  render();
+});
+const endStroke = e => {
+  if (!stroke || e.pointerId !== stroke.id) return;
+  if (stroke.tapRemove && !stroke.moved) {
+    const ln = line(); ln.notes = ln.notes.filter(x => x !== stroke.tapRemove);
+  }
+  stroke = null;
+  afterChange();
+};
+grid.addEventListener('pointerup', endStroke);
+grid.addEventListener('pointercancel', endStroke);
+
+// ================= Lines =================
+function addLine() {
+  snapshot();
+  const i = S.lines.length;
+  S.lines.push({ name: 'Line ' + (i + 1), color: LINE_COLORS[i % LINE_COLORS.length], oct: 0, muted: false, notes: [] });
+  S.active = i; $('linebar').hidden = true;
+  afterChange();
+  toast('New line — draw it on the grid ✍️');
+}
+// ▲▼ : the whole line (or only the selected block) one row up/down
+function shift(dir) {
+  const ln = line();
+  const inScope = x => selBlock === null || (x.s >= selBlock * BEATS && x.s < (selBlock + 1) * BEATS);
+  const moving = ln.notes.filter(inScope);
+  if (!moving.length) return toast('Nothing to move here yet');
+  if (moving.some(x => x.d + dir < 0 || x.d + dir > ROWS.length - 1)) {
+    return toast(dir > 0 ? 'Top of the grid — use ⋯ → Octave ⏫ to go higher' : 'Bottom of the grid — use ⋯ → Octave ⏬');
+  }
+  snapshot();
+  moving.forEach(x => { x.d += dir; });
+  afterChange();
+  const top = moving.reduce((a, x) => (x.d > a.d ? x : a));
+  playNote(midiOf(top.d, ln.oct));
+}
+$('up').addEventListener('click', () => shift(1));
+$('down').addEventListener('click', () => shift(-1));
+$('clearline').addEventListener('click', () => {
+  const ln = line();
+  const inScope = x => selBlock === null || (x.s >= selBlock * BEATS && x.s < (selBlock + 1) * BEATS);
+  if (!ln.notes.some(inScope)) return;
+  snapshot(); ln.notes = ln.notes.filter(x => !inScope(x)); afterChange();
+  toast(selBlock === null ? `“${ln.name}” cleared — ↶ to undo` : `Block ${selBlock + 1} of “${ln.name}” cleared — ↶ to undo`);
+});
+$('more').addEventListener('click', () => { $('linebar').hidden = !$('linebar').hidden; render(); });
+$('l-octup').addEventListener('click', () => { if (line().oct < 2) { snapshot(); line().oct++; afterChange(); toast(`“${line().name}” one octave higher`); } });
+$('l-octdn').addEventListener('click', () => { if (line().oct > -2) { snapshot(); line().oct--; afterChange(); toast(`“${line().name}” one octave lower`); } });
+$('l-mute').addEventListener('click', () => { snapshot(); line().muted = !line().muted; afterChange(); });
+$('l-del').addEventListener('click', () => {
+  if (S.lines.length < 2) return;
+  snapshot(); const name = line().name; S.lines.splice(S.active, 1); S.active = Math.max(0, S.active - 1);
+  $('linebar').hidden = true; afterChange(); toast(`“${name}” deleted — ↶ to undo`);
+});
+
+// ================= Blocks (bars) =================
+function blockOp(fn) { if (selBlock === null) return; snapshot(); fn(selBlock); afterChange(); }
+function moveRange(b, delta) {      // shift every note at/after block b by delta beats
+  S.lines.forEach(l => l.notes.forEach(x => { if (x.s >= b * BEATS) x.s += delta; }));
+}
+$('b-copy').addEventListener('click', () => blockOp(b => {
+  moveRange(b + 1, BEATS);
+  S.lines.forEach(l => l.notes.filter(x => x.s >= b * BEATS && x.s < (b + 1) * BEATS)
+    .forEach(x => l.notes.push({ s: x.s + BEATS, l: Math.min(x.l, (b + 1) * BEATS - x.s), d: x.d })));
+  S.bars++; selBlock = b + 1; toast(`Block ${b + 1} copied → block ${b + 2}`);
+}));
+function swapBlocks(a, b) {
+  S.lines.forEach(l => l.notes.forEach(x => {
+    const blk = Math.floor(x.s / BEATS);
+    if (blk === a) x.s += (b - a) * BEATS; else if (blk === b) x.s += (a - b) * BEATS;
+  }));
+}
+$('b-left').addEventListener('click', () => { if (selBlock > 0) blockOp(b => { swapBlocks(b, b - 1); selBlock = b - 1; }); });
+$('b-right').addEventListener('click', () => { if (selBlock < S.bars - 1) blockOp(b => { swapBlocks(b, b + 1); selBlock = b + 1; }); });
+$('b-del').addEventListener('click', () => {
+  if (S.bars < 2) return toast('The song needs at least one block');
+  blockOp(b => {
+    S.lines.forEach(l => { l.notes = carve(l.notes, b * BEATS, (b + 1) * BEATS); });
+    moveRange(b + 1, -BEATS); S.bars--; selBlock = null; toast(`Block ${b + 1} deleted — ↶ to undo`);
+  });
+});
+$('b-done').addEventListener('click', () => { selBlock = null; render(); });
+
+// ================= Playback =================
+let playing = null;
+function stopPlay() {
+  voices.forEach(v => { try { v.stop(); } catch (e) {} }); voices = [];
+  if (playing) cancelAnimationFrame(playing.raf);
+  playing = null;
+  $('play').textContent = '▶ Play'; $('play').classList.remove('stop');
+  $('playhead').style.display = 'none';
+  grid.querySelectorAll('.note.play').forEach(n => n.classList.remove('play'));
+}
+function startPlay() {
+  const c = audio(), beat = 60 / S.tempo;
+  const from = selBlock === null ? 0 : selBlock * BEATS;
+  const t0 = c.currentTime + 0.05;
+  S.lines.forEach(ln => { if (ln.muted) return; ln.notes.forEach(x => {
+    if (x.s + x.l <= from) return;
+    const s = Math.max(x.s, from);
+    playNote(midiOf(x.d, ln.oct), t0 + (s - from) * beat, (x.s + x.l - s) * beat - 0.03);
+  }); });
+  const endBeat = Math.max(from + 1, ...S.lines.flatMap(l => l.notes.map(x => x.s + x.l)));
+  playing = { t0, from, beat, endBeat };
+  $('play').textContent = '■ Stop'; $('play').classList.add('stop');
+  const ph = $('playhead'); ph.style.display = 'block';
+  const tick = () => {
+    if (!playing) return;
+    const b = playing.from + (audio().currentTime - playing.t0) / playing.beat;
+    if (b >= playing.endBeat) { stopPlay(); return; }
+    const x = Math.max(playing.from, b) * COL();
+    ph.style.transform = `translateX(${x}px)`;
+    const view = scroller.scrollLeft, vw = scroller.clientWidth;
+    if (x > view + vw - 60 || x < view) scroller.scrollLeft = x - 40;     // follow the playhead
+    const cur = Math.floor(b);
+    grid.querySelectorAll('.note').forEach(n => {
+      const ln = S.lines[+n.dataset.l], s = +n.dataset.s, note = ln.notes.find(x => x.s === s);
+      n.classList.toggle('play', !!note && cur >= note.s && cur < note.s + note.l);
+    });
+    playing.raf = requestAnimationFrame(tick);
+  };
+  playing.raf = requestAnimationFrame(tick);
+}
+$('play').addEventListener('click', () => (playing ? stopPlay() : startPlay()));
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+
+// ================= Misc =================
+let tt;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2200); }
+try { if (localStorage.getItem('note-lines-hint') === '0') $('hint').hidden = true; } catch (e) {}
+function hideHint() { if ($('hint').hidden) return; $('hint').hidden = true; try { localStorage.setItem('note-lines-hint', '0'); } catch (e) {} }
+$('hint-x').addEventListener('click', hideHint);
+window.addEventListener('resize', () => render());
+render();
+</script>
+</body>
+</html>
