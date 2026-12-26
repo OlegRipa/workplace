@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0f12">
+  <title>Vibe Filters</title>
+  <style>
+    :root { --bg: #0e0f12; --panel: #17191e; --panel2: #22252c; --line: #2e323b; --text: #f2f3f5; --muted: #9aa0ab; --accent: #ffb547; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    button { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px;
+      min-height: 44px; min-width: 44px; padding: 0 14px; cursor: pointer; touch-action: manipulation; }
+    button:active { transform: scale(0.97); }
+
+    .top { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
+    .top h1 { margin: 0 auto 0 0; font-size: 1.1rem; letter-spacing: .3px; white-space: nowrap; }
+    .top button { white-space: nowrap; }
+    .top h1 a { color: var(--muted); text-decoration: none; font-weight: 400; font-size: 1.4rem; margin-right: 8px; padding: 0 6px; }
+    #open { background: var(--accent); color: #1a1200; border: 0; font-weight: 800; }
+    #save { font-weight: 700; }
+
+    /* ---------- photo ---------- */
+    #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center;
+      touch-action: none; user-select: none; -webkit-user-select: none; }
+    #view { display: block; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+    #badge { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.65); color: #fff;
+      padding: 6px 12px; border-radius: 20px; font-size: .85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
+    #badge[hidden] { display: none; }
+    #drop { position: absolute; inset: 10px; border: 3px dashed var(--accent); border-radius: 16px; background: rgba(255,181,71,.12);
+      display: none; align-items: center; justify-content: center; font-size: 1.3rem; font-weight: 700; pointer-events: none; }
+    body.dragging #drop { display: flex; }
+
+    /* ---------- controls (all at the bottom, in thumb reach) ---------- */
+    .dock { flex: none; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+    .vibe { display: flex; align-items: center; gap: 12px; padding: 0 14px 8px; }
+    .vibe label { font-weight: 800; min-width: 92px; }
+    .vibe label span { color: var(--accent); }
+    input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 44px; background: transparent; margin: 0; touch-action: none; }
+    input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #444a55, var(--accent)); }
+    input[type=range]::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #444a55, var(--accent)); }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 32px; height: 32px; margin-top: -12px; border-radius: 50%;
+      background: #fff; border: 3px solid var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+    input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); }
+    .vibe button { padding: 0 12px; font-size: .9rem; font-weight: 700; color: var(--muted); }
+
+    .tabs { display: flex; gap: 8px; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar, .strip::-webkit-scrollbar { display: none; }
+    .tab { flex: none; border-radius: 22px; font-weight: 700; font-size: .92rem; color: var(--muted); }
+    .tab.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .tab.tunetab { color: var(--accent); }
+    .tab.tunetab.on { background: var(--accent); color: #1a1200; border-color: var(--accent); }
+
+    .strip { display: flex; gap: 10px; padding: 2px 12px 2px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; min-height: 108px; }
+    .fx { flex: none; width: 78px; background: none; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 5px;
+      scroll-snap-align: start; border-radius: 12px; }
+    .fx canvas { width: 78px; height: 78px; border-radius: 12px; border: 3px solid transparent; background: #000; }
+    .fx span { font-size: .74rem; font-weight: 600; color: var(--muted); white-space: nowrap; max-width: 82px; overflow: hidden; text-overflow: ellipsis; }
+    .fx.on canvas { border-color: var(--accent); }
+    .fx.on span { color: var(--text); }
+    .fx.dice canvas { display: none; }
+    .fx.dice b { width: 78px; height: 78px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+      font-size: 2rem; background: linear-gradient(135deg, #ff5f8f, #ffb547, #47c6ff); }
+
+    .tune { display: none; padding: 0 14px; }
+    body.tuning .tune { display: block; }
+    body.tuning .strip { display: none; }
+    .tools { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
+    .tools::-webkit-scrollbar { display: none; }
+    .tool { flex: none; border-radius: 22px; font-weight: 700; font-size: .9rem; display: flex; gap: 6px; align-items: center; }
+    .tool small { color: var(--accent); font-variant-numeric: tabular-nums; }
+    .tool.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .tool.on small { color: #9a5a00; }
+    .tool.reset { color: var(--muted); }
+    .tune .one { display: flex; align-items: center; gap: 12px; height: 52px; }
+    .tune .one output { min-width: 44px; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+    #toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+      padding: 10px 16px; border-radius: 12px; font-weight: 600; z-index: 9; pointer-events: none; text-align: center; max-width: 90vw; }
+    #toast[hidden] { display: none; }
+    @media (min-width: 900px) { .strip { flex-wrap: wrap; max-height: 260px; overflow-y: auto; } }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h1><a href="../" aria-label="Home">‹</a>✨ Vibe Filters</h1>
+    <button id="open">📷 Photo</button>
+    <button id="save">⬇ Save</button>
+    <input id="file" type="file" accept="image/*" hidden>
+  </div>
+
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="badge" hidden></div>
+    <div id="drop">Drop your photo here</div>
+  </div>
+
+  <div class="dock">
+    <div class="vibe">
+      <label for="amount">Vibe <span id="amount-v">100%</span></label>
+      <input id="amount" type="range" min="0" max="150" value="100" step="1" aria-label="How strong the filter is">
+      <button id="compare" aria-label="Hold to see the original">Before</button>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <div class="strip" id="strip"></div>
+    <div class="tune" id="tune"></div>
+  </div>
+  <div id="toast" hidden></div>
+
+<script>
+'use strict';
+// =====================================================================
+// Filters. Every value is "how much" at 100% Vibe; the Vibe slider scales
+// them all (0% = original, 150% = extra). Keys:
+//  e exposure (stops)   c contrast   s saturation   v vibrance
+//  t warmth   ti tint (+ magenta / − green)   f fade (lifted blacks)
+//  h highlights   sh shadows   cr crushed blacks   gm per-channel gamma [r,g,b]
+//  sc/sa shadow tint colour + amount   hc/ha highlight tint + amount
+//  hue rotate (deg)   bw black & white (+ bwm channel mix)   mx colour mixer
+//  vg vignette   g grain
+// =====================================================================
+const CATS = ['Pro', 'Film', 'Cinematic', 'Moody', 'Airy', 'Vintage', 'B&W', 'Vibe'];
+const FILTERS = [
+  { n: 'Original', cat: '', p: {} },
+  // Pro — subtle, clean
+  { n: 'Editorial', cat: 'Pro', p: { c: .12, s: -.12, v: .1, h: -.25, sh: .12, f: .03, sc: '#3f5a6a', sa: .25, hc: '#ffe8d4', ha: .2 } },
+  { n: 'Wedding', cat: 'Pro', p: { e: .15, c: -.12, s: -.08, t: .1, sh: .3, h: -.35, f: .04, hc: '#fff0e4', ha: .3 } },
+  { n: 'Street', cat: 'Pro', p: { c: .3, s: -.25, cr: .25, h: -.15, sc: '#2f4050', sa: .3, g: .25, vg: .25 } },
+  { n: 'Landscape', cat: 'Pro', p: { v: .4, c: .15, h: -.4, sh: .3, cr: .1, t: .04 } },
+  { n: 'Fashion', cat: 'Pro', p: { c: .28, s: -.1, cr: .2, h: -.2, sc: '#2a3550', sa: .3, hc: '#ffe6dc', ha: .2, vg: .2 } },
+  { n: 'Product', cat: 'Pro', p: { e: .1, c: .2, v: .15, h: -.25, sh: .2, cr: .08 } },
+  { n: 'Matte Pro', cat: 'Pro', p: { c: .05, s: -.1, f: .1, h: -.2, sc: '#3a4652', sa: .2 } },
+  { n: 'Clean Skin', cat: 'Pro', p: { e: .08, c: -.05, s: -.06, t: .06, ti: .05, sh: .25, h: -.25, hc: '#ffe6d8', ha: .2 } },
+  { n: 'Natural+', cat: 'Pro', p: { v: .25, c: .08, sh: .12, h: -.12 } },
+  { n: 'Pop', cat: 'Pro', p: { v: .4, s: .1, c: .2, cr: .12 } },
+  { n: 'Crisp', cat: 'Pro', p: { c: .25, cr: .15, h: -.2, sh: .15, s: .05, e: .05 } },
+  { n: 'Warm', cat: 'Pro', p: { t: .28, v: .1 } },
+  { n: 'Cool', cat: 'Pro', p: { t: -.28, v: .1 } },
+  { n: 'Portrait', cat: 'Pro', p: { e: .08, c: -.08, s: -.05, t: .08, sh: .2, h: -.2, hc: '#ffe0d0', ha: .15 } },
+  { n: 'Food', cat: 'Pro', p: { t: .15, v: .35, c: .15, e: .08, sh: .1 } },
+  { n: 'HDR', cat: 'Pro', p: { sh: .7, h: -.6, c: .18, v: .35, cr: .15 } },
+  { n: 'Night', cat: 'Pro', p: { e: .12, t: -.15, c: .2, sh: .45, v: .2, cr: .2 } },
+  // Film
+  { n: 'Portra', cat: 'Film', p: { e: .05, c: -.1, s: -.08, v: .1, t: .12, f: .04, h: -.3, sh: .2, hc: '#ffd2b0', ha: .25, sc: '#6a7f8f', sa: .15, g: .25 } },
+  { n: 'Gold 200', cat: 'Film', p: { e: .05, c: .1, s: .12, t: .3, ti: -.05, f: .03, hc: '#ffd27a', ha: .35, g: .3 } },
+  { n: 'Fuji Pro', cat: 'Film', p: { c: -.05, s: -.05, t: -.08, ti: -.12, sc: '#3f8f6f', sa: .35, hc: '#ffe6f0', ha: .15, f: .05, g: .2 } },
+  { n: 'Ektar', cat: 'Film', p: { c: .25, s: .35, v: .2, t: .05, cr: .3, g: .15 } },
+  { n: 'Velvia', cat: 'Film', p: { s: .45, c: .3, v: .2, cr: .2, t: -.05 } },
+  { n: 'Tungsten', cat: 'Film', p: { t: -.4, c: .15, s: .1, hc: '#ff6a4d', ha: .25, sc: '#2a4f7f', sa: .35, g: .35, h: -.2 } },
+  { n: 'Superia', cat: 'Film', p: { t: -.05, ti: -.25, c: .1, s: .1, sc: '#2f7f5f', sa: .25, g: .35 } },
+  { n: 'Expired', cat: 'Film', p: { f: .15, c: -.15, s: -.2, t: .25, gm: [.15, 0, -.2], hc: '#ffb38a', ha: .3, g: .5, vg: .35 } },
+  { n: 'Instant', cat: 'Film', p: { f: .12, c: -.2, s: -.15, sc: '#3a8fa0', sa: .4, hc: '#ffe0a0', ha: .35, h: -.4, vg: .25, g: .2 } },
+  // Cinematic
+  { n: 'Teal & Orange', cat: 'Cinematic', p: { c: .2, s: .05, sc: '#127f8f', sa: .6, hc: '#ffa860', ha: .45, cr: .2, vg: .2 } },
+  { n: 'Blockbuster', cat: 'Cinematic', p: { c: .4, s: .1, v: .15, sc: '#0a6f8f', sa: .8, hc: '#ffa040', ha: .6, cr: .4, vg: .35, h: -.2 } },
+  { n: 'Desert', cat: 'Cinematic', p: { t: .35, s: -.25, c: .15, hc: '#ffb060', ha: .4, sc: '#7a5a3a', sa: .3, f: .04, g: .15 } },
+  { n: 'Code Green', cat: 'Cinematic', p: { t: -.1, ti: -.5, s: -.3, c: .25, sc: '#1f6f3f', sa: .6, hc: '#c8ffb0', ha: .25, cr: .3, vg: .3 } },
+  { n: 'Neon Noir', cat: 'Cinematic', p: { e: -.1, c: .3, s: .2, sc: '#3a2a9f', sa: .6, hc: '#ff5fa8', ha: .4, cr: .4, vg: .4 } },
+  { n: 'Pastel Hotel', cat: 'Cinematic', p: { f: .08, c: -.1, s: .05, t: .15, ti: .15, hc: '#ffd0d8', ha: .35, sc: '#e8c070', sa: .25, h: -.2 } },
+  { n: 'Nordic', cat: 'Cinematic', p: { t: -.25, s: -.35, c: .1, f: .06, sc: '#4f6f8f', sa: .3, hc: '#e8f0ff', ha: .2 } },
+  { n: 'Bleach', cat: 'Cinematic', p: { s: -.55, c: .45, cr: .25, h: -.1, g: .2, vg: .2 } },
+  // Moody
+  { n: 'Forest', cat: 'Moody', p: { e: -.15, s: -.2, c: .15, ti: -.2, sc: '#1f4f3f', sa: .5, hc: '#d8c8a0', ha: .2, f: .06, vg: .4 } },
+  { n: 'Dark Matte', cat: 'Moody', p: { e: -.2, c: -.1, s: -.25, f: .12, h: -.3, vg: .45, g: .2 } },
+  { n: 'Storm', cat: 'Moody', p: { e: -.15, t: -.25, s: -.4, c: .3, sc: '#2f3f5f', sa: .5, cr: .2, vg: .4 } },
+  { n: 'Midnight', cat: 'Moody', p: { e: -.25, t: -.5, s: -.1, c: .2, sc: '#1a2a6f', sa: .6, hc: '#9fb8ff', ha: .2, vg: .45 } },
+  { n: 'Ember', cat: 'Moody', p: { e: -.1, t: .4, c: .3, s: .1, sc: '#5a1a10', sa: .5, hc: '#ffa050', ha: .4, cr: .3, vg: .45 } },
+  { n: 'Rust', cat: 'Moody', p: { e: -.1, t: .3, s: -.15, c: .2, sc: '#3a2010', sa: .5, hc: '#e0a070', ha: .3, vg: .4 } },
+  { n: 'Velvet', cat: 'Moody', p: { e: -.1, ti: .3, c: .2, s: .05, sc: '#4a1f4f', sa: .5, hc: '#ffc0b0', ha: .2, vg: .35, f: .05 } },
+  // Bright & airy
+  { n: 'Airy', cat: 'Airy', p: { e: .3, c: -.2, s: -.1, v: .1, sh: .4, h: -.3, f: .05, t: .05 } },
+  { n: 'Cream', cat: 'Airy', p: { e: .2, c: -.15, s: -.15, t: .2, f: .08, hc: '#fff0d0', ha: .35, sh: .3 } },
+  { n: 'Peach', cat: 'Airy', p: { e: .15, c: -.1, t: .2, ti: .15, hc: '#ffc8a8', ha: .4, sh: .2, f: .05 } },
+  { n: 'Coastal', cat: 'Airy', p: { e: .2, t: -.2, v: .25, c: .05, sc: '#4fb0c0', sa: .3, hc: '#f0fff8', ha: .2, sh: .25 } },
+  { n: 'Pastel', cat: 'Airy', p: { e: .2, f: .15, c: -.3, s: -.1, hc: '#ffe0f0', ha: .3, sc: '#a0d8e8', sa: .3 } },
+  { n: 'Spring', cat: 'Airy', p: { e: .15, ti: -.1, v: .3, sh: .2, hc: '#fffbe0', ha: .3 } },
+  { n: 'Bloom', cat: 'Airy', p: { e: .25, h: .3, c: -.1, s: .1, t: .1, ti: .1, hc: '#fff0e0', ha: .4, f: .04 } },
+  // Vintage
+  { n: '70s', cat: 'Vintage', p: { t: .3, s: -.1, f: .1, gm: [0, .05, -.25], hc: '#ffc060', ha: .35, sc: '#6a4a2a', sa: .3, g: .4, vg: .3 } },
+  { n: 'Sepia', cat: 'Vintage', p: { bw: 1, c: .05, f: .06, sc: '#4a2f1a', sa: .6, hc: '#ffe0b0', ha: .5, g: .3, vg: .3 } },
+  { n: 'Slide 64', cat: 'Vintage', p: { c: .3, s: .3, t: .1, cr: .2, hc: '#ffe0a0', ha: .2, sc: '#1f3f6f', sa: .25, g: .2 } },
+  { n: 'Toy Cam', cat: 'Vintage', p: { c: .45, s: .35, cr: .35, vg: .8, gm: [-.05, .1, -.2], g: .3 } },
+  { n: 'Sunburnt', cat: 'Vintage', p: { e: .15, t: .5, c: -.05, s: -.1, f: .08, hc: '#ffb070', ha: .5, g: .3 } },
+  { n: 'Postcard', cat: 'Vintage', p: { f: .18, c: -.2, s: -.3, t: .15, hc: '#ffe8c0', ha: .4, sc: '#6a8fa0', sa: .3, g: .3, vg: .3 } },
+  { n: 'Cross', cat: 'Vintage', p: { gm: [.15, .1, -.35], c: .25, s: .2, ti: -.15, hc: '#ffffa0', ha: .3, sc: '#205f7f', sa: .3 } },
+  // Black & white
+  { n: 'Mono', cat: 'B&W', p: { bw: 1, c: .15 } },
+  { n: 'Hard Mono', cat: 'B&W', p: { bw: 1, c: .55, cr: .4, h: .1, vg: .3 } },
+  { n: 'Film Noir', cat: 'B&W', p: { bw: 1, e: -.15, c: .45, cr: .3, vg: .6, g: .35 } },
+  { n: 'Silver', cat: 'B&W', p: { bw: 1, c: -.1, f: .08, sh: .3, h: -.2 } },
+  { n: 'Grain 400', cat: 'B&W', p: { bw: 1, c: .3, g: .8, cr: .2, vg: .25 } },
+  { n: 'Selenium', cat: 'B&W', p: { bw: 1, c: .2, sc: '#2f3f5f', sa: .5, hc: '#e8eef8', ha: .15 } },
+  { n: 'Platinum', cat: 'B&W', p: { bw: 1, c: .05, f: .05, sc: '#4f3a2a', sa: .35, hc: '#fff0d8', ha: .35 } },
+  { n: 'Red Sky', cat: 'B&W', p: { bw: 1, bwm: [.75, .25, 0], c: .3, cr: .2 } },
+  // Vibe — bold looks
+  { n: 'Vaporwave', cat: 'Vibe', p: { hue: -20, s: .3, ti: .4, sc: '#5a2a9f', sa: .6, hc: '#5ff0ff', ha: .35, c: .1, f: .05 } },
+  { n: 'Cyberpunk', cat: 'Vibe', p: { c: .35, s: .4, ti: .35, t: -.3, sc: '#2a1a7f', sa: .7, hc: '#ff40c0', ha: .45, cr: .3, vg: .35 } },
+  { n: 'Synth Sunset', cat: 'Vibe', p: { t: .3, ti: .35, s: .35, c: .2, sc: '#4a1a8f', sa: .6, hc: '#ffb040', ha: .5, vg: .3 } },
+  { n: 'Golden Hour', cat: 'Vibe', p: { e: .05, t: .45, ti: .08, s: .15, v: .15, hc: '#ffc060', ha: .45, sh: .15, vg: .2 } },
+  { n: 'Miami', cat: 'Vibe', p: { t: -.1, ti: .3, s: .35, v: .3, c: .1, sc: '#1fb0c0', sa: .4, hc: '#ff90c0', ha: .35 } },
+  { n: 'Lilac Dream', cat: 'Vibe', p: { e: .15, ti: .3, t: -.1, f: .1, c: -.15, hc: '#f0d0ff', ha: .45, sc: '#7f6fbf', sa: .3, h: -.2 } },
+  { n: 'Mint', cat: 'Vibe', p: { e: .1, t: -.2, ti: -.3, f: .08, hc: '#e0fff0', ha: .4, sc: '#3fa08f', sa: .3 } },
+  { n: 'Infrared', cat: 'Vibe', p: { mx: [.1, 1.0, -.1, .6, .2, .2, .2, .1, .7], c: .15, s: .1, hc: '#ffe0f0', ha: .3 } },
+  { n: 'Ultraviolet', cat: 'Vibe', p: { ti: .5, t: -.4, s: .3, c: .2, sc: '#3a1a8f', sa: .6, hc: '#e080ff', ha: .3 } },
+  { n: 'Acid', cat: 'Vibe', p: { hue: 60, s: .5, c: .3, v: .3 } },
+];
+
+// ================= Image engine =================
+// Per-channel lookup tables do exposure, warmth, gamma and the tone curve
+// in one step; a 3×3 matrix does saturation, hue, B&W and the colour
+// mixer; then vibrance, split toning, vignette and grain.
+const LR = 0.2126, LG = 0.7152, LB = 0.0722;
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mul = (A, B) => { const o = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o.push(A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]); return o; };
+const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const GRAIN = (() => { const n = new Float32Array(256 * 256); let s = 12345;
+  const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let i = 0; i < n.length; i++) n[i] = (rnd() + rnd() + rnd() - 1.5) / 1.5; return n; })();
+
+function compile(p, k, fine) {
+  const P = key => (p[key] || 0) * k;
+  const e = P('e') + fine.light * 0.8, t = P('t') + fine.warm * 0.5, ti = P('ti') + fine.tint * 0.5;
+  const c = P('c') + fine.contrast * 0.5, h = P('h') + fine.hl * 0.8, sh = P('sh') + fine.sh * 0.8, cr = P('cr');
+  const f = Math.min(0.5, P('f') + fine.fade * 0.22);
+  const gain = Math.pow(2, e);
+  const wb = [gain * (1 + 0.18 * t + 0.05 * ti), gain * (1 + 0.04 * t - 0.12 * ti), gain * (1 - 0.18 * t + 0.05 * ti)];
+  const gm = p.gm || [0, 0, 0];
+  const top = Math.max(1, ...wb), K = 6 * (top - 1);
+  const luts = [0, 1, 2].map(ch => {
+    const L = new Float32Array(256), g = Math.pow(2, -gm[ch] * k);
+    for (let i = 0; i < 256; i++) {
+      let x = (i / 255) * wb[ch];
+      // soft film-like roll-off: only when the brightest input would pass white,
+      // so 0% / Original stay exactly the photo
+      if (x > 0.8 && K > 1e-3) x = 0.8 + 0.2 * (1 - Math.exp(-K * (x - 0.8) / (top - 0.8))) / (1 - Math.exp(-K));
+      else if (x > 1) x = 1;
+      x = Math.pow(x, g);
+      if (c > 0) { const s = x * x * (3 - 2 * x); x += (s - x) * Math.min(1.2, c * 1.6); } else if (c < 0) x += c * (x - 0.5) * 0.7;
+      x += h * 0.25 * smooth(0.5, 1, x);
+      x += sh * 0.25 * (1 - smooth(0, 0.5, x));
+      if (cr > 0) { const b = Math.min(0.3, cr * 0.12); x = (x - b) / (1 - b); }
+      x = Math.min(1, Math.max(0, x));
+      L[i] = f + x * (1 - f);
+    }
+    return L;
+  });
+  // colour matrix
+  let M = I3;
+  if (p.mx) M = p.mx.map((v, i) => I3[i] + (v - I3[i]) * Math.min(1, k));
+  if (p.hue) {
+    const a = (p.hue * k) * Math.PI / 180, co = Math.cos(a), si = Math.sin(a);
+    M = mul([.213 + co * .787 - si * .213, .715 - co * .715 - si * .715, .072 - co * .072 + si * .928,
+      .213 - co * .213 + si * .143, .715 + co * .285 + si * .140, .072 - co * .072 - si * .283,
+      .213 - co * .213 - si * .787, .715 - co * .715 + si * .715, .072 + co * .928 + si * .072], M);
+  }
+  let sat = 1 + P('s');
+  if (p.bw) {
+    const w = p.bwm || [LR, LG, LB], amt = Math.min(1, k);
+    const B = [w[0], w[1], w[2], w[0], w[1], w[2], w[0], w[1], w[2]];
+    M = mul(I3.map((v, i) => v + (B[i] - v) * amt), M);
+  }
+  if (sat !== 1) {
+    const S = [LR + (1 - LR) * sat, LG * (1 - sat), LB * (1 - sat), LR * (1 - sat), LG + (1 - LG) * sat, LB * (1 - sat), LR * (1 - sat), LG * (1 - sat), LB + (1 - LB) * sat];
+    M = mul(S, M);
+  }
+  const sc = p.sc ? hex(p.sc).map(v => (v - 0.5) * 0.65 * P('sa')) : [0, 0, 0];
+  const hc = p.hc ? hex(p.hc).map(v => (v - 0.5) * 0.65 * P('ha')) : [0, 0, 0];
+  return { luts, M, ident: M.every((v, i) => Math.abs(v - I3[i]) < 1e-6), v: P('v') + fine.vib * 0.6, sc, hc,
+    split: sc.some(x => x) || hc.some(x => x), vg: Math.min(1, P('vg') + fine.vig * 0.8), g: Math.min(1.2, P('g') + fine.grain) };
+}
+
+function process(src, dst, w, h, C, grainScale = 1) {
+  const [LR_, LG_, LB_] = C.luts, M = C.M, sc = C.sc, hc = C.hc;
+  const dx = new Float32Array(w);
+  for (let x = 0; x < w; x++) { const n = (x - w / 2) / (w / 2); dx[x] = n * n; }
+  const vg = C.vg, gr = C.g * 0.11, vib = C.v;
+  for (let y = 0; y < h; y++) {
+    const ny = (y - h / 2) / (h / 2), dy = ny * ny;
+    const grow = (((y * grainScale) | 0) & 255) * 256;
+    let i = y * w * 4;
+    for (let x = 0; x < w; x++, i += 4) {
+      let r = LR_[src[i]], g = LG_[src[i + 1]], b = LB_[src[i + 2]];
+      if (!C.ident) { const r2 = M[0] * r + M[1] * g + M[2] * b, g2 = M[3] * r + M[4] * g + M[5] * b; b = M[6] * r + M[7] * g + M[8] * b; r = r2; g = g2; }
+      if (vib) {
+        const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        // skin tones (r > g > b, warm, not too saturated) get only a third of the boost
+        const skin = r > g && g > b && (r - b) < 0.45 && (g - b) > (r - g) * 0.3 ? 0.35 : 1;
+        const l = LR * r + LG * g + LB * b, fct = 1 + vib * skin * (1 - (mx - mn));
+        r = l + (r - l) * fct; g = l + (g - l) * fct; b = l + (b - l) * fct;
+      }
+      if (C.split || gr) {
+        let l = LR * r + LG * g + LB * b; l = l < 0 ? 0 : l > 1 ? 1 : l;
+        if (C.split) {
+          // colour only: shift hue in shadows/highlights, then restore the original brightness
+          const ws = (1 - l) * (1 - l), wh = l * l;
+          r += sc[0] * ws + hc[0] * wh; g += sc[1] * ws + hc[1] * wh; b += sc[2] * ws + hc[2] * wh;
+          const d = l - (LR * r + LG * g + LB * b); r += d; g += d; b += d;
+        }
+        if (gr) { const n = GRAIN[grow + (((x * grainScale) | 0) & 255)] * gr * (1 - Math.abs(2 * l - 1) * 0.6); r += n; g += n; b += n; }
+      }
+      if (vg) { const d = (dx[x] + dy) * 0.5, m = 1 - vg * 0.85 * smooth(0.18, 1, d); r *= m; g *= m; b *= m; }
+      dst[i] = r * 255; dst[i + 1] = g * 255; dst[i + 2] = b * 255; dst[i + 3] = 255;
+    }
+  }
+}
+
+// ================= State & UI =================
+const $ = id => document.getElementById(id);
+const view = $('view'), vctx = view.getContext('2d', { willReadFrequently: true });
+let photo = null;            // full-size source (canvas, ≤ 4096 px long side)
+let base = null;             // ImageData at preview size
+let sel = 1, amount = 100, cat = 'Pro', comparing = false, isSample = true;
+const fine = { light: 0, contrast: 0, hl: 0, sh: 0, warm: 0, tint: 0, vib: 0, fade: 0, grain: 0, vig: 0 };
+let outData = null;
+
+function sampleScene() {
+  // painted demo scene: sunset sky, mountains, lake, meadow
+  const w = 1500, h = 1000, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  let gr = g.createLinearGradient(0, 0, 0, h * 0.62);
+  gr.addColorStop(0, '#2b4c8c'); gr.addColorStop(0.45, '#7aa6d8'); gr.addColorStop(0.8, '#f3b98a'); gr.addColorStop(1, '#ffd8a0');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  const sun = g.createRadialGradient(w * 0.68, h * 0.5, 10, w * 0.68, h * 0.5, 260);
+  sun.addColorStop(0, 'rgba(255,250,225,1)'); sun.addColorStop(0.12, 'rgba(255,236,180,.95)'); sun.addColorStop(1, 'rgba(255,200,140,0)');
+  g.fillStyle = sun; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,.75)';
+  [[260, 170, 1], [520, 120, .8], [1150, 200, 1.1], [900, 90, .6]].forEach(([x, y, s]) => {
+    for (let i = 0; i < 6; i++) { g.beginPath(); g.ellipse(x + i * 38 * s, y + Math.sin(i * 1.7) * 10, 70 * s, 26 * s, 0, 0, 7); g.fill(); }
+  });
+  const ridge = (y0, amp, col, seed) => {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+    for (let x = 0; x <= w; x += 10) g.lineTo(x, y0 - amp * (0.6 * Math.sin(x / 170 + seed) + 0.4 * Math.sin(x / 63 + seed * 2)) - amp * 0.5 * Math.abs(Math.sin(x / 400 + seed)));
+    g.lineTo(w, h); g.fill();
+  };
+  ridge(560, 120, '#8a86b8', 1); ridge(600, 90, '#5d6a9a', 4); ridge(640, 60, '#3b4f6e', 7);
+  gr = g.createLinearGradient(0, 640, 0, 800); gr.addColorStop(0, '#f0b890'); gr.addColorStop(1, '#3a5f8a');
+  g.fillStyle = gr; g.fillRect(0, 640, w, 160);
+  g.fillStyle = 'rgba(255,240,200,.55)'; for (let i = 0; i < 14; i++) g.fillRect(w * 0.68 - 120 + Math.sin(i) * 40, 650 + i * 10, 240 - i * 12, 3);
+  gr = g.createLinearGradient(0, 760, 0, h); gr.addColorStop(0, '#5f8f3a'); gr.addColorStop(1, '#24401c');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(0, h); g.lineTo(0, 790);
+  for (let x = 0; x <= w; x += 20) g.lineTo(x, 780 + 18 * Math.sin(x / 140)); g.lineTo(w, h); g.fill();
+  const cols = ['#ffd84a', '#ff6f6f', '#ffffff', '#d58cff', '#ff9f43'];
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 520; i++) { const x = rnd() * w, y = 800 + rnd() * 200; g.fillStyle = cols[i % 5]; g.beginPath(); g.arc(x, y, 2 + rnd() * 4 * (y - 780) / 200, 0, 7); g.fill(); }
+  // trees
+  g.fillStyle = '#1d3318';
+  [[120, 800, 1.3], [210, 815, 1], [1330, 795, 1.4], [1420, 812, 1.1]].forEach(([x, y, k]) => {
+    g.fillRect(x - 5 * k, y - 20 * k, 10 * k, 40 * k);
+    for (let j = 0; j < 4; j++) { g.beginPath(); g.moveTo(x - (60 - j * 10) * k, y - (20 + j * 45) * k); g.lineTo(x + (60 - j * 10) * k, y - (20 + j * 45) * k); g.lineTo(x, y - (90 + j * 45) * k); g.fill(); }
+  });
+  return c;
+}
+
+function fitPreview() {
+  if (!photo) return;
+  const st = $('stage').getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const availW = st.width - 16, availH = st.height - 16;
+  const r = Math.min(availW / photo.width, availH / photo.height);
+  const cssW = Math.max(1, Math.floor(photo.width * r)), cssH = Math.max(1, Math.floor(photo.height * r));
+  let pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
+  const cap = 1600 / Math.max(pw, ph); if (cap < 1) { pw = Math.round(pw * cap); ph = Math.round(ph * cap); }
+  view.style.width = cssW + 'px'; view.style.height = cssH + 'px';
+  view.width = pw; view.height = ph;
+  vctx.imageSmoothingQuality = 'high';
+  vctx.drawImage(photo, 0, 0, pw, ph);
+  base = vctx.getImageData(0, 0, pw, ph);
+  outData = vctx.createImageData(pw, ph);
+  draw();
+}
+
+let pending = false;
+function draw() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; drawNow(); }); } }
+function drawNow() {
+  if (!base) return;
+  if (comparing) { vctx.putImageData(base, 0, 0); return; }
+  const C = compile(FILTERS[sel].p, amount / 100, fine);
+  process(base.data, outData.data, base.width, base.height, C, 1);
+  vctx.putImageData(outData, 0, 0);
+}
+
+// ---------- thumbnails ----------
+const ZERO = Object.fromEntries(Object.keys(fine).map(k => [k, 0]));
+let thumbSrc = null;
+function makeThumbSource() {
+  const s = 156, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d'), m = Math.min(photo.width, photo.height);
+  g.drawImage(photo, (photo.width - m) / 2, (photo.height - m) / 2, m, m, 0, 0, s, s);
+  thumbSrc = g.getImageData(0, 0, s, s);
+}
+function paintThumb(cv, i) {
+  const g = cv.getContext('2d'), out = g.createImageData(thumbSrc.width, thumbSrc.height);
+  process(thumbSrc.data, out.data, thumbSrc.width, thumbSrc.height, compile(FILTERS[i].p, 1, ZERO), 1);
+  g.putImageData(out, 0, 0);
+}
+function renderTabs() {
+  const tabs = $('tabs'); tabs.innerHTML = '';
+  ['All', ...CATS].forEach(name => {
+    const b = document.createElement('button'); b.className = 'tab' + (cat === name && !tuning() ? ' on' : ''); b.textContent = name;
+    b.onclick = () => { cat = name; document.body.classList.remove('tuning'); renderTabs(); renderStrip(); };
+    tabs.appendChild(b);
+  });
+  const t = document.createElement('button'); t.className = 'tab tunetab' + (tuning() ? ' on' : ''); t.textContent = '🎚 Fine-tune';
+  t.onclick = () => { document.body.classList.toggle('tuning'); renderTabs(); };
+  tabs.appendChild(t);
+}
+const tuning = () => document.body.classList.contains('tuning');
+function renderStrip() {
+  const strip = $('strip'); strip.innerHTML = '';
+  const list = FILTERS.map((f, i) => i).filter(i => i === 0 || cat === 'All' || FILTERS[i].cat === cat);
+  const dice = document.createElement('button'); dice.className = 'fx dice'; dice.innerHTML = '<b>🎲</b><span>Surprise</span>';
+  dice.onclick = () => { let i; do { i = 1 + Math.floor(Math.random() * (FILTERS.length - 1)); } while (i === sel); pick(i, true); };
+  strip.appendChild(dice);
+  const jobs = [];
+  list.forEach(i => {
+    const b = document.createElement('button'); b.className = 'fx' + (i === sel ? ' on' : ''); b.dataset.i = i;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 156;
+    b.appendChild(cv); b.insertAdjacentHTML('beforeend', `<span>${FILTERS[i].n}</span>`);
+    b.onclick = () => pick(i);
+    strip.appendChild(b); jobs.push([cv, i]);
+  });
+  // paint thumbnails a few at a time so the page stays responsive
+  const step = () => { const t0 = performance.now(); while (jobs.length && performance.now() - t0 < 12) paintThumb(...jobs.shift()); if (jobs.length) requestAnimationFrame(step); };
+  step();
+  strip.scrollLeft = 0;
+}
+function pick(i, reveal) {
+  if (i === sel && i !== 0) { amount = 100; syncAmount(); toast('Vibe back to 100%'); }
+  sel = i;
+  if (reveal) { cat = FILTERS[i].cat; document.body.classList.remove('tuning'); renderTabs(); renderStrip(); toast(`🎲 ${FILTERS[i].n} · ${FILTERS[i].cat}`); }
+  document.querySelectorAll('.fx').forEach(b => b.classList.toggle('on', +b.dataset.i === sel));
+  const el = document.querySelector(`.fx[data-i="${sel}"]`); if (el && reveal) el.scrollIntoView({ inline: 'center', behavior: 'smooth', block: 'nearest' });
+  showBadge(FILTERS[sel].n);
+  draw();
+}
+
+// ---------- Vibe slider ----------
+function syncAmount() { $('amount').value = amount; $('amount-v').textContent = amount + '%'; draw(); }
+$('amount').addEventListener('input', e => { amount = +e.target.value; $('amount-v').textContent = amount + '%'; draw(); });
+$('amount').addEventListener('dblclick', () => { amount = 100; syncAmount(); });
+
+// ---------- Fine-tune ----------
+const TUNE = [['light', 'Light', -1, 1], ['contrast', 'Contrast', -1, 1], ['hl', 'Highlights', -1, 1], ['sh', 'Shadows', -1, 1],
+  ['warm', 'Warmth', -1, 1], ['tint', 'Tint', -1, 1], ['vib', 'Vibrance', -1, 1], ['fade', 'Fade', 0, 1], ['grain', 'Grain', 0, 1], ['vig', 'Vignette', 0, 1]];
+// One tool at a time (chips), one big slider — compact and thumb-friendly.
+let tool = 'light';
+const fmt = v => (v > 0 ? '+' : '') + Math.round(v * 100);
+function renderTune() {
+  const box = $('tune'), [k, label, mn, mx] = TUNE.find(t => t[0] === tool);
+  box.innerHTML = '<div class="tools">' + TUNE.map(([key, l]) => `<button class="tool${key === tool ? ' on' : ''}" data-k="${key}">${l}${fine[key] ? `<small>${fmt(fine[key])}</small>` : ''}</button>`).join('')
+    + '<button class="tool reset" id="t-reset">↺ Reset</button></div>'
+    + `<div class="one"><input id="t-one" type="range" min="${mn * 100}" max="${mx * 100}" value="${fine[k] * 100}" aria-label="${label}"><output id="o-one">${fmt(fine[k])}</output></div>`;
+  box.querySelectorAll('.tool[data-k]').forEach(b => (b.onclick = () => { tool = b.dataset.k; renderTune(); }));
+  $('t-one').addEventListener('input', e => {
+    fine[k] = e.target.value / 100; $('o-one').textContent = fmt(fine[k]);
+    const chip = box.querySelector(`.tool[data-k="${k}"]`); chip.innerHTML = label + (fine[k] ? `<small>${fmt(fine[k])}</small>` : '');
+    draw();
+  });
+  $('t-one').addEventListener('dblclick', () => { fine[k] = 0; renderTune(); draw(); });
+  $('t-reset').onclick = () => { Object.keys(fine).forEach(x => (fine[x] = 0)); renderTune(); draw(); };
+}
+
+// ---------- compare: hold the photo or ◐ ----------
+function setCompare(on) { comparing = on; showBadge(on ? 'Original' : FILTERS[sel].n, on); drawNow(); }
+['stage', 'compare'].forEach(id => {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => { if (!base) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (err) {} setCompare(true); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => el.addEventListener(ev, () => comparing && setCompare(false)));
+});
+let bt;
+function showBadge(text, sticky) {
+  const b = $('badge'); b.textContent = text + (isSample && !sticky ? ' · sample photo' : ''); b.hidden = false;
+  clearTimeout(bt); if (!sticky) bt = setTimeout(() => (b.hidden = true), 1600);
+}
+
+// ---------- open a photo ----------
+$('open').onclick = () => $('file').click();
+$('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ''; });
+async function loadFile(file) {
+  if (!/^image\//.test(file.type) && !/\.(heic|heif|jpe?g|png|webp|gif|avif)$/i.test(file.name)) return toast('That is not a photo');
+  try {
+    let img;
+    try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (err) { img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = URL.createObjectURL(file); }); }
+    setPhoto(img, false);
+    toast('Photo loaded — pick a vibe ✨');
+  } catch (err) { toast('Could not open this photo (try JPEG or PNG)'); }
+}
+function setPhoto(img, sample) {
+  const w = img.width, h = img.height, s = Math.min(1, 4096 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  photo = c; isSample = sample;
+  makeThumbSource(); fitPreview(); renderStrip();
+}
+// drag & drop and paste (computer)
+window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+window.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+window.addEventListener('paste', e => { const it = [...(e.clipboardData || {}).items || []].find(x => x.type.startsWith('image/')); if (it) loadFile(it.getAsFile()); });
+
+// ---------- save at full size ----------
+$('save').onclick = async () => {
+  if (!photo) return;
+  toast('Saving…');
+  await new Promise(r => setTimeout(r, 30));
+  const c = document.createElement('canvas'); c.width = photo.width; c.height = photo.height;
+  const g = c.getContext('2d'); g.drawImage(photo, 0, 0);
+  const src = g.getImageData(0, 0, c.width, c.height), out = g.createImageData(c.width, c.height);
+  process(src.data, out.data, c.width, c.height, compile(FILTERS[sel].p, amount / 100, fine), base.width / c.width);
+  g.putImageData(out, 0, 0);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+  const name = `vibe-${FILTERS[sel].n.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${amount}.jpg`;
+  const file = new File([blob], name, { type: 'image/jpeg' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Saved ' + name);
+};
+
+let tt;
+function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2000); }
+let rt, lastSize = '';
+new ResizeObserver(() => {
+  const r = $('stage').getBoundingClientRect(), key = Math.round(r.width) + 'x' + Math.round(r.height);
+  if (key === lastSize) return; lastSize = key;
+  clearTimeout(rt); rt = setTimeout(fitPreview, 60);
+}).observe($('stage'));
+
+renderTabs(); renderTune();
+setPhoto(sampleScene(), true);
+showBadge(FILTERS[sel].n);
+</script>
+</body>
+</html>
