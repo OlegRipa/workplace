@@ -359,10 +359,12 @@ function spell(midi) {
   for (let i = 0; i < 7; i++) {
     if (mod(key().pc + hs.st[i], 12) === pc) { const { L, alt } = spellDeg(i, hs); return { L, alt, oct: Math.floor((midi - alt - NAT[L]) / 12) - 1 }; }
   }
+  // outside the scale: a natural if it is a white key, else ♯ (sharp keys) or ♭ (flat keys)
   const sharp = keySig() >= 0;
-  let L = LETTERS.findIndex((_, j) => NAT[j] === mod(pc + (sharp ? -1 : 1), 12));
-  const alt = sharp ? 1 : -1;
-  return { L, alt, oct: Math.floor((midi - alt - NAT[L]) / 12) - 1 };
+  for (const alt of [0, sharp ? 1 : -1, sharp ? -1 : 1]) {
+    const L = NAT.indexOf(mod(pc - alt, 12));
+    if (L >= 0) return { L, alt, oct: Math.floor((midi - alt - NAT[L]) / 12) - 1 };
+  }
 }
 const ACC_TXT = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
 const nameOf = midi => { const s = spell(midi); return LETTERS[s.L] + ACC_TXT[s.alt]; };
@@ -1600,7 +1602,11 @@ async function showScore() {
     tk.loadData(toMEI());
     let svg = ''; for (let p = 1; p <= tk.getPageCount(); p++) svg += tk.renderToSVG(p);
     w.innerHTML = `<p style="margin:4px 8px;color:#555;font-size:.9rem">${key().n} ${sc().name} · ${S.tempo} bpm · ${scopePlan().total / STEPS} bars · ${S.all ? orderSecs().map(x => esc(x.name)).join(' → ') : esc(curSec().name)}</p>` + svg;
-  } catch (e) { w.innerHTML = '<p style="padding:20px;color:#a00">Could not load the notation library (are you offline?)</p>'; }
+  } catch (e) {
+    w.innerHTML = e && e.message === 'offline'
+      ? '<p style="padding:20px;color:#a00">Could not load the notation library (are you offline?)</p>'
+      : `<p style="padding:20px;color:#a00">Could not draw this song: ${esc(e && e.message || e)}</p>`;
+  }
 }
 $('score-btn').onclick = showScore;
 $('sheet-x').onclick = () => $('sheet').classList.remove('open');
