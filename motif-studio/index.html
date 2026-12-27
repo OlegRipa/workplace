@@ -475,18 +475,52 @@ function songEvents(fromBar = 0) {
 // Audio — piano samples (shared with the music editor) + small drum kit
 // =====================================================================
 let ctx = null, master = null, noiseBuf = null;
+// Play through the iPhone's silent switch: the "playback" audio session, plus
+// (older iOS) a looping silent <audio> while music plays.
 if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+const silent = (() => {
+  const rate = 8000, len = rate / 2, buf = new ArrayBuffer(44 + len), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + len, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  w(36, 'data'); v.setUint32(40, len, true); for (let i = 0; i < len; i++) v.setUint8(44 + i, 128);
+  const a = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))); a.loop = true; a.setAttribute('playsinline', ''); return a;
+})();
+// After a screen lock iOS often leaves the audio context 'interrupted' or
+// closed for good; such a context is replaced. Decoded piano samples are
+// plain AudioBuffers and keep working in the new one (nothing re-downloads).
+const audioDead = () => !ctx || ctx.state === 'closed' || ctx.state === 'interrupted';
+function resetAudio() {
+  live.forEach(s => { try { s.stop(); } catch (e) {} }); live = [];
+  if (ctx) { ctx.onstatechange = null; if (ctx.state !== 'closed') ctx.close().catch(() => {}); }
+  ctx = null; master = null;
+}
 function audio() {
-  if (!ctx || ctx.state === 'closed') {
+  if (audioDead()) {
+    if (ctx) resetAudio();
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    ctx.onstatechange = () => { if (audioDead() && P) stop(); };
   }
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
   return ctx;
 }
-['pointerdown', 'touchend', 'click', 'keydown'].forEach(e => window.addEventListener(e, () => audio(), { capture: true, passive: true }));
+['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(e => window.addEventListener(e, () => {
+  audio(); if (P && silent.paused) silent.play().catch(() => {});
+}, { capture: true, passive: true }));
+// Screen lock / app switch: stop cleanly. Coming back: a fresh audio context
+// if the old one broke (or after a long time away), ready for the next tap.
+let hiddenAt = 0;
+function onHide() { if (!hiddenAt) hiddenAt = performance.now(); if (P) stop(); silent.pause(); }
+function onWake() {
+  const away = hiddenAt ? performance.now() - hiddenAt : 0; hiddenAt = 0;
+  if (ctx && (audioDead() || away > 30000)) { resetAudio(); audio(); }
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? onHide() : onWake()));
+window.addEventListener('pagehide', onHide);
+window.addEventListener('pageshow', e => { if (e.persisted) hiddenAt = hiddenAt || 1; onWake(); });
 const PN = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
 const bufs = {}, loading = {};
 const sampleFor = m => 21 + Math.round((Math.min(108, Math.max(21, m)) - 21) / 3) * 3;
@@ -542,13 +576,14 @@ function start(mode = 'song', fromStep = 0) {
   P = { mode, k: 0, offset: fromStep, t0: c.currentTime + 0.08, dirty: true };
   buildPlan();
   P.timer = setInterval(schedule, 25); schedule();
+  silent.play().catch(() => {});
   P.raf = requestAnimationFrame(follow);
   updatePlayBtn();
 }
 function stop(quiet) {
   if (P) { clearInterval(P.timer); cancelAnimationFrame(P.raf); }
   live.forEach(s => { try { s.stop(); } catch (e) {} }); live = [];
-  P = null; nowBar = -1; nowStep = -1;
+  P = null; nowBar = -1; nowStep = -1; silent.pause();
   if (!quiet) { updatePlayBtn(); markNow(); }
 }
 function schedule() {
@@ -556,6 +591,11 @@ function schedule() {
   const c = audio(), sd = stepDur();
   if (P.dirty) buildPlan();
   const len = P.plan.len;
+  if (P.t0 + P.k * sd < c.currentTime - 0.25) {        // fell behind (tab paused, clock jumped): skip ahead, don't burst
+    const k = Math.ceil((c.currentTime - P.t0) / sd);
+    if (!(S.loop || P.mode === 'motif') && P.offset + k >= len) { stop(); return; }
+    P.k = k;
+  }
   while (P.t0 + P.k * sd < c.currentTime + 0.18) {
     const abs = P.offset + P.k;
     if (abs >= len && !(S.loop || P.mode === 'motif')) { if (c.currentTime > P.t0 + P.k * sd + 0.6) stop(); return; }
@@ -589,6 +629,16 @@ let tt; function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = 
 function btn(html, cls, onClick, attrs = {}) {
   const b = document.createElement('button'); b.className = cls; b.innerHTML = html; b.onclick = onClick;
   Object.entries(attrs).forEach(([k, v]) => b.setAttribute(k, v)); return b;
+}
+// Buttons used right after a drag: react to the finger lifting (a browser
+// can drop the "click" that should follow a touch right after a drag).
+function liftBtn(html, onTap, attrs = {}) {
+  const b = btn(html, '', null, attrs); let d = null;
+  b.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+  b.addEventListener('pointerup', e => { if (d && e.pointerId === d.id && !b.disabled && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) onTap(); d = null; });
+  b.addEventListener('pointercancel', () => { d = null; });
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTap(); } });
+  return b;
 }
 function contourSVG(notes, color, w = 160, h = 64, chordPcs) {
   const ds = notes.map(n => n.d), lo = Math.min(...ds, 0) - 1, hi = Math.max(...ds, 4) + 1, span = Math.max(6, hi - lo);
@@ -969,8 +1019,8 @@ function renderNotes() {
     ['♭', 'Flat', a => { a[UI.selNote].a = Math.max(-1, (a[UI.selNote].a || 0) - 1); }],
     ['♯', 'Sharp', a => { a[UI.selNote].a = Math.min(1, (a[UI.selNote].a || 0) + 1); }],
     ['🗑', 'Delete', a => { a.splice(UI.selNote, 1); UI.selNote = -1; }],
-  ].forEach(([t, label, fn]) => { const x = btn(t, '', () => edit(fn), { 'aria-label': label }); x.disabled = !sel; acts.appendChild(x); });
-  acts.appendChild(btn('▶', '', () => start('song', UI.block * STEPS), { 'aria-label': 'Play from this bar' }));
+  ].forEach(([t, label, fn]) => { const x = liftBtn(t, () => edit(fn), { 'aria-label': label }); x.disabled = !sel; acts.appendChild(x); });
+  acts.appendChild(liftBtn('▶', () => start('song', UI.block * STEPS), { 'aria-label': 'Play from this bar' }));
   $('n-hint').textContent = UI.scope === 'motif'
     ? `Changes go into motif ${b.m}, so every ${b.m} bar follows (variations still apply). Green rows = notes of the chord ${c.name}.`
     : `Changes stay in bar ${UI.block + 1} only. Tap empty space to add a note, drag a note to move it, tap it to select. Green rows = notes of the chord ${c.name}.`;

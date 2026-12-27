@@ -240,8 +240,12 @@ function afterChange() { save(); render(); }
 // ================= Audio (piano samples, plays even on silent mode) =================
 let ctx = null, master = null;
 if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+// After a screen lock iOS can leave the context 'interrupted' or closed:
+// replace it (decoded samples keep working in the new one).
+const audioDead = () => !ctx || ctx.state === 'closed' || ctx.state === 'interrupted';
 function audio() {
-  if (!ctx || ctx.state === 'closed') {
+  if (audioDead()) {
+    if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
   }
@@ -666,6 +670,16 @@ function startPlay() {
   playing.raf = requestAnimationFrame(tick);
 }
 $('play').addEventListener('click', () => (playing ? stopPlay() : startPlay()));
+// screen lock / app switch: stop cleanly; on return renew a broken or stale context
+let hiddenAt = 0;
+function onHide() { if (!hiddenAt) hiddenAt = performance.now(); if (playing) stopPlay(); }
+function onWake() {
+  const away = hiddenAt ? performance.now() - hiddenAt : 0; hiddenAt = 0;
+  if (ctx && (audioDead() || away > 30000)) { if (ctx.state !== 'closed') ctx.close().catch(() => {}); ctx = null; audio(); }
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? onHide() : onWake()));
+window.addEventListener('pagehide', onHide);
+window.addEventListener('pageshow', e => { if (e.persisted) hiddenAt = hiddenAt || 1; onWake(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 
