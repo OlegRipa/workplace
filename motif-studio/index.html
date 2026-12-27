@@ -37,6 +37,8 @@
     .tile small { font-size: .68rem; color: var(--muted); white-space: nowrap; }
     .tile i { position: absolute; top: 3px; right: 5px; font-style: normal; font-size: .62rem; color: var(--muted); }
     .tile.sel { border-color: #fff; }
+    .tile.rest { background: transparent; border: 2px dashed #3d4352; }
+    .tile.rest.sel { border-color: #fff; }
     .tile.now { box-shadow: 0 0 0 3px var(--good); }
 
     /* ---------- content ---------- */
@@ -88,6 +90,21 @@
     .block.sel { border-color: #fff; }
     .block.now { box-shadow: 0 0 0 3px var(--good); }
     .block.add { color: var(--accent); border: 2px dashed var(--accent); font-size: 1.6rem; }
+    #lane { overflow-x: auto; overflow-y: hidden; border-radius: 14px; background: #0d0f13; border: 1px solid var(--line); height: 128px; touch-action: pan-x; overscroll-behavior: contain; }
+    #lane-in { position: relative; height: 100%; }
+    .lbar { position: absolute; top: 0; bottom: 0; border-left: 2px solid #4a5163; }
+    .lbar span { position: absolute; top: 4px; left: 6px; font-size: .7rem; color: var(--faint); font-weight: 700; }
+    .lbar em { position: absolute; top: 18px; left: 6px; font-style: normal; font-size: .85rem; font-weight: 800; color: var(--good); }
+    .lbar i { position: absolute; top: 40px; bottom: 6px; border-left: 1px dashed #262a33; }
+    .ghost { position: absolute; top: 44px; height: 76px; border: 2px dashed #3d4352; border-radius: 12px; pointer-events: none; }
+    .clip { position: absolute; top: 44px; height: 76px; border-radius: 12px; border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 18%, #14161c);
+      touch-action: none; overflow: hidden; cursor: grab; }
+    .clip b { position: absolute; top: 2px; left: 6px; font-size: .95rem; color: var(--c); z-index: 1; white-space: nowrap; }
+    .clip b small { font-size: .62rem; margin-left: 2px; }
+    .clip svg { position: absolute; left: 0; bottom: 2px; }
+    .clip.rest { border-style: dashed; background: transparent; }
+    .clip.sel { box-shadow: 0 0 0 3px #fff; }
+    .clip.now { box-shadow: 0 0 0 3px var(--good); }
     .panel { background: var(--panel); border-radius: 18px; padding: 10px 12px 12px; margin-top: 12px; border: 1px solid var(--line); }
     .panel h3 { margin: 0 0 8px; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
     .panel h3 .dot { width: 14px; height: 14px; border-radius: 50%; }
@@ -186,8 +203,9 @@
     <section class="view" id="v-arrange">
       <h2>Song form</h2>
       <div class="chips" id="forms"></div>
-      <h2>Bars</h2>
-      <div class="blocks" id="blocks"></div>
+      <h2>Timeline · drag a clip to shift it</h2>
+      <div id="lane"><div id="lane-in"></div></div>
+      <div class="row" style="margin-top:8px"><button id="add-clip">＋ Motif clip</button><button id="add-rest">＋ Pause</button></div>
       <div class="panel" id="bpanel"></div>
     </section>
 
@@ -336,7 +354,7 @@ const COLORS = ['#ffb547', '#4ea1ff', '#7be38f', '#ff7eb6', '#c39bff', '#4fd1c5'
 const STORE = 'motif-studio-v1';
 function defaultState() {
   return {
-    v: 1, key: 0, scale: 'major', tempo: 96, prog: 'auto', bass: 'root5', pad: 'pad', drums: 'basic', loop: true,
+    v: 1, key: 0, scale: 'major', tempo: 96, prog: 'auto', bass: 'root5', pad: 'pad', drums: 'basic', loop: true, barChord: {},
     motifs: [
       { id: 'A', notes: [{ s: 0, l: 4, d: 0 }, { s: 4, l: 2, d: 1 }, { s: 6, l: 2, d: 2 }, { s: 8, l: 4, d: 4 }, { s: 12, l: 4, d: 2 }] },
       { id: 'B', notes: [{ s: 0, l: 2, d: 5 }, { s: 2, l: 2, d: 4 }, { s: 4, l: 4, d: 3 }, { s: 8, l: 6, d: 1 }, { s: 14, l: 2, d: 0 }] },
@@ -351,8 +369,16 @@ function defaultState() {
 }
 let S = load();
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.v === 1 && s.motifs.length && s.blocks.length) return s; } catch (e) {}
-  return defaultState();
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+  if (!(s && s.v === 1 && s.motifs && s.motifs.length && s.blocks && s.blocks.length)) s = defaultState();
+  // older songs: one motif per bar → clips with timing, chords per bar
+  s.barChord = s.barChord || {};
+  s.blocks.forEach((b, i) => {
+    if (b.len == null) b.len = 16; if (b.off == null) b.off = 0; if (!b.part) b.part = 'all';
+    if (b.chord != null) { s.barChord[i] = b.chord; delete b.chord; }
+  });
+  return s;
 }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -363,7 +389,7 @@ function redo() { if (!future.length) return; past.push(clone(S)); S = future.po
 
 const UI = { view: 'rhythm', motif: 'A', block: 0, scope: 'bar', selNote: -1, seeds: {} };
 const motif = id => S.motifs.find(m => m.id === id) || S.motifs[0];
-const colorOf = id => COLORS[S.motifs.findIndex(m => m.id === id) % COLORS.length];
+const colorOf = id => (id ? COLORS[Math.max(0, S.motifs.findIndex(m => m.id === id)) % COLORS.length] : '#8a909c');
 const sortN = ns => ns.sort((a, b) => a.s - b.s);
 // keep a line monophonic: cut [from,to) out of a list of notes
 function carve(ns, from, to) {
@@ -377,52 +403,95 @@ function carve(ns, from, to) {
   return out;
 }
 
-// ---- a bar of the song = a motif with a variation ----
+// ---- the song = clips on a timeline ----
+// A clip is a motif (or a pause when m is null) with a variation and timing:
+//   len  – how many 16ths it takes in the song (¼ bar … 2 bars; extra time = pause)
+//   off  – starts earlier (−: a pickup over the bar line) or later (+) than its place
+//   part – the whole motif or only its first / second half (a semi-motif)
 function fifthIdx() { const st = sc().st; let best = 0; st.forEach((v, i) => { if (Math.abs(v - 7) < Math.abs(st[best] - 7)) best = i; }); return best; }
-function nearestWith(d, target, n) { const base = Math.round((d - target) / n) * n + target; return base; }
-function blockNotes(b) {
-  if (b.notes) return b.notes.map(n => ({ ...n }));
-  const m = motif(b.m), ns = sortN(m.notes.map(n => ({ ...n })));
-  let degs = ns.map(n => n.d);
-  if (b.rev) degs.reverse();
-  if (b.inv && degs.length) { const d0 = degs[0]; degs = degs.map(d => 2 * d0 - d); }
-  degs = degs.map(d => d + (b.shift || 0));
-  const n = sc().st.length, last = degs.length - 1;
-  if (last >= 0 && b.end === 'home') degs[last] = nearestWith(degs[last], 0, n);
-  if (last >= 0 && b.end === 'question') degs[last] = nearestWith(degs[last], fifthIdx(), n);
-  return ns.map((x, i) => ({ ...x, d: degs[i] }));
+function nearestWith(d, target, n) { return Math.round((d - target) / n) * n + target; }
+const PARTS = { all: [0, 16], first: [0, 8], second: [8, 16] };
+const clipLen = b => b.len || STEPS;
+function clipNotes(b) {
+  let ns;
+  if (b.notes) ns = b.notes.map(n => ({ ...n }));
+  else {
+    if (!b.m) return [];
+    const [a, z] = PARTS[b.part || 'all'];
+    ns = sortN(motif(b.m).notes.map(n => ({ ...n }))).filter(n => n.s < z && n.s + n.l > a)
+      .map(n => { const st = Math.max(n.s, a); return { ...n, s: st - a, l: Math.min(n.s + n.l, z) - st }; });
+    let degs = ns.map(n => n.d);
+    if (b.rev) degs.reverse();
+    if (b.inv && degs.length) { const d0 = degs[0]; degs = degs.map(d => 2 * d0 - d); }
+    degs = degs.map(d => d + (b.shift || 0));
+    const n = sc().st.length, last = degs.length - 1;
+    if (last >= 0 && b.end === 'home') degs[last] = nearestWith(degs[last], 0, n);
+    if (last >= 0 && b.end === 'question') degs[last] = nearestWith(degs[last], fifthIdx(), n);
+    ns = ns.map((x, i) => ({ ...x, d: degs[i] }));
+  }
+  const len = clipLen(b);
+  return sortN(ns.filter(n => n.s < len).map(n => ({ ...n, l: Math.min(n.l, len - n.s) })));
 }
-const varLabel = b => b.notes ? '✏️' : [b.shift ? (b.shift > 0 ? '↑' : '↓') + Math.abs(b.shift) : '', b.inv ? '⇅' : '', b.rev ? '⟲' : '', b.end === 'home' ? '⌂' : b.end === 'question' ? '?' : ''].join('');
+const blockNotes = clipNotes;
+// where every clip sits; a pickup before the first bar adds a lead-in bar
+function timeline() {
+  let pos = 0;
+  const clips = S.blocks.map((b, i) => { const slot = pos; pos += clipLen(b); return { i, b, slot, start: slot + (b.off || 0), len: clipLen(b), notes: clipNotes(b) }; });
+  let minT = 0, end = pos;
+  clips.forEach(c => c.notes.forEach(n => { minT = Math.min(minT, c.start + n.s); end = Math.max(end, c.start + n.s + n.l); }));
+  const lead = minT < 0 ? Math.ceil(-minT / STEPS) * STEPS : 0;
+  clips.forEach(c => { c.slot += lead; c.start += lead; });
+  const bars = Math.max(1, Math.ceil((end + lead) / STEPS));
+  return { lead, leadBars: lead / STEPS, bars, total: bars * STEPS, clips };
+}
+// the melody as one line (absolute 16ths); a later clip cuts into an earlier one
+function melodyLine(T = timeline()) {
+  let line = [];
+  T.clips.forEach(c => c.notes.forEach((n, k) => {
+    const t = c.start + n.s;
+    line = carve(line, t, t + n.l);
+    line.push({ s: t, l: n.l, d: n.d, a: n.a || 0, m: degMidi(n.d, n.a || 0), clip: c.i, k });
+  }));
+  return sortN(line);
+}
+const varLabel = b => b.notes ? '✏️' : [b.part === 'first' ? '½' : b.part === 'second' ? '²⁄₂' : '', b.off < 0 ? '←' : b.off > 0 ? '→' : '',
+  b.shift ? (b.shift > 0 ? '↑' : '↓') + Math.abs(b.shift) : '', b.inv ? '⇅' : '', b.rev ? '⟲' : '', b.end === 'home' ? '⌂' : b.end === 'question' ? '?' : ''].join('');
 
-// chords per bar
-function autoChord(i) {
-  const notes = blockNotes(S.blocks[i]);
-  const cands = [0, 3, 4, 5, 1, 2].filter(r => harmScale().st.length === 7 || r < harmScale().st.length);
+// chords per bar (bars of the timeline; lead-in pickup bars have none)
+function autoChord(notes, isLast, prev) {
+  if (!notes.length && prev != null) return prev;
+  const cands = [0, 3, 4, 5, 1, 2].filter(r => r < harmScale().st.length);
   let best = 0, bestScore = -1e9;
   for (const r of cands) {
     const c = chord(r); let s = 0;
-    for (const x of notes) {
-      const pc = mod(degMidi(x.d, x.a || 0), 12), w = x.l * (x.s % 8 === 0 ? 2 : x.s % 4 === 0 ? 1.4 : 1);
-      s += c.pcs.includes(pc) ? w : -w * 0.6;
-    }
+    for (const x of notes) { const w = x.l * (x.s % 8 === 0 ? 2 : x.s % 4 === 0 ? 1.4 : 1); s += c.pcs.includes(mod(x.m, 12)) ? w : -w * 0.6; }
     if (r === 0) s += 1.5; if (r === 3 || r === 4) s += 0.8;
-    if (i === S.blocks.length - 1 && r === 0) s += 6;
-    if (i > 0 && r === autoChord.prev) s -= 1.2;
+    if (isLast && r === 0) s += 6;
+    if (r === prev) s -= 1.2;
     if (s > bestScore) { bestScore = s; best = r; }
   }
   return best;
 }
-function chordRoots() {
-  const out = [];
-  S.blocks.forEach((b, i) => {
+function barNotes(line, j) {
+  const a = j * STEPS, z = a + STEPS;
+  return line.filter(n => n.s < z && n.s + n.l > a).map(n => { const st = Math.max(n.s, a), e = Math.min(n.s + n.l, z); return { ...n, s: st - a, l: e - st, tieIn: n.s < a, tieOut: n.s + n.l > z }; });
+}
+function chordRoots(T = timeline()) {
+  const line = melodyLine(T), out = [];
+  for (let j = 0; j < T.bars; j++) {
+    if (j < T.leadBars) { out.push(null); continue; }
+    const sb = j - T.leadBars;
     let r;
-    if (b.chord != null) r = b.chord;
-    else if (S.prog === 'auto') { autoChord.prev = out[i - 1]; r = autoChord(i); }
-    else { const d = PROGS[S.prog].d; r = d[i % d.length]; }
+    if (S.barChord && S.barChord[sb] != null) r = S.barChord[sb];
+    else if (S.prog === 'auto') r = autoChord(barNotes(line, j), j === T.bars - 1, out[j - 1]);
+    else { const d = PROGS[S.prog].d; r = d[sb % d.length]; }
     out.push(r);
-  });
+  }
   return out;
 }
+// the song bar a clip belongs to (its place, not its pickup)
+const clipBar = (T, i) => Math.max(0, Math.floor(T.clips[i].slot / STEPS) - T.leadBars);
+const chordName = r => (r == null ? '–' : chord(r).name);
 
 // =====================================================================
 // Accompaniment: bass lines, chord layer, drums
@@ -458,17 +527,19 @@ const DRUMS = {
 };
 
 // the full song as a list of timed events (in 16th steps)
-function songEvents(fromBar = 0) {
-  const roots = chordRoots(), ch = roots.map(chord), ev = [];
-  S.blocks.forEach((b, i) => {
-    const o = i * STEPS;
-    blockNotes(b).forEach((n, k) => ev.push({ t: o + n.s, l: n.l, m: degMidi(n.d, n.a || 0), v: 'mel', bar: i, k }));
-    BASS[S.bass].f(ch[i], ch[(i + 1) % ch.length]).forEach(n => ev.push({ t: o + n.s, l: n.l, m: n.m, v: 'bass' }));
-    PADS[S.pad].f(ch[i]).forEach(n => ev.push({ t: o + n.s, l: n.l, m: n.m, v: 'pad' }));
+function songEvents() {
+  const T = timeline(), ch = chordRoots(T).map(r => (r == null ? null : chord(r))), ev = [];
+  melodyLine(T).forEach(n => ev.push({ t: n.s, l: n.l, m: n.m, v: 'mel', clip: n.clip, k: n.k }));
+  const first = ch.find(Boolean);
+  ch.forEach((c, j) => {
+    if (!c) return;                                  // lead-in bar of a pickup: melody only
+    const o = j * STEPS, nx = ch[j + 1] || first;
+    BASS[S.bass].f(c, nx).forEach(n => ev.push({ t: o + n.s, l: n.l, m: n.m, v: 'bass' }));
+    PADS[S.pad].f(c).forEach(n => ev.push({ t: o + n.s, l: n.l, m: n.m, v: 'pad' }));
     const d = DRUMS[S.drums].p;
     for (const kind of ['k', 's', 'h']) (d[kind] || []).forEach(s => ev.push({ t: o + s, v: kind }));
   });
-  return { ev, len: S.blocks.length * STEPS };
+  return { ev, len: T.total, T };
 }
 
 // =====================================================================
@@ -583,7 +654,7 @@ function start(mode = 'song', fromStep = 0) {
 function stop(quiet) {
   if (P) { clearInterval(P.timer); cancelAnimationFrame(P.raf); }
   live.forEach(s => { try { s.stop(); } catch (e) {} }); live = [];
-  P = null; nowBar = -1; nowStep = -1; silent.pause();
+  P = null; nowBar = -1; nowStep = -1; nowClip = -1; silent.pause();
   if (!quiet) { updatePlayBtn(); markNow(); }
 }
 function schedule() {
@@ -607,17 +678,22 @@ function schedule() {
     P.k++;
   }
 }
-let nowBar = -1, nowStep = -1;
+let nowBar = -1, nowStep = -1, nowClip = -1;
 function follow() {
   if (!P) return;
   const c = audio(), k = Math.floor((c.currentTime - P.t0) / stepDur());
   if (k >= 0) {
     const pos = (P.offset + k) % P.plan.len;
-    if (pos !== nowStep) { nowStep = pos; nowBar = P.mode === 'song' ? Math.floor(pos / STEPS) : -1; markNow(); }
+    if (pos !== nowStep) {
+      nowStep = pos; nowBar = P.mode === 'song' ? Math.floor(pos / STEPS) : -1; nowClip = -1;
+      if (P.mode === 'song' && P.plan.T) P.plan.T.clips.forEach(c => { if (pos >= c.start && pos < c.start + c.len) nowClip = c.i; });
+      markNow();
+    }
   }
   P.raf = requestAnimationFrame(follow);
 }
 function changedAudio() { if (P) P.dirty = true; }
+const clipFrom = i => { const T = timeline(), c = T.clips[Math.max(0, Math.min(i, T.clips.length - 1))]; return Math.max(0, Math.min(c.start, c.slot)); };
 // short audition of a single note (taps)
 const tapNote = (midi, l = 2) => piano(midi, 0, l * stepDur(), 0.9);
 
@@ -843,7 +919,7 @@ function renderMelody() {
     const on = idea.notes.map(n => n.d).join(',') === curKey;
     const b = btn(contourSVG(idea.notes, col) + `<b>${idea.name}</b><small>starts on the ${idea.from} · ${idea.notes.map(n => nameOf(degMidi(n.d))).join(' ')}</small>`, 'idea' + (on ? ' on' : ''), () => {
       commit(() => { m.notes = clone(idea.notes); });
-      if (!P || P.mode !== 'song') { const bi = S.blocks.findIndex(b => b.m === m.id); start('song', Math.max(0, bi) * STEPS); }
+      if (!P || P.mode !== 'song') start('song', clipFrom(Math.max(0, S.blocks.findIndex(b => b.m === m.id))));
     });
     box.appendChild(b);
   });
@@ -853,60 +929,120 @@ $('more-ideas').onclick = () => { UI.seeds[UI.motif] = (UI.seeds[UI.motif] || 1)
 // =====================================================================
 // 3. Arrange
 // =====================================================================
+const F = (m, o = {}) => ({ m, shift: 0, inv: false, rev: false, end: 'free', len: STEPS, off: 0, part: 'all', ...o });
+const REST = len => F(null, { len });
 const FORMS = [
-  ['A A B A', ['A', 'A1', 'B', 'Ah']],
-  ['A B A B', ['A', 'B', 'A1', 'Bh']],
-  ['A A′ B A″', ['A', 'A1', 'B', 'Ainvh']],
-  ['A B C A', ['A', 'B', 'C', 'Ah']],
-  ['A A B B', ['A', 'A1', 'B', 'Bh']],
-  ['8 bars', ['A', 'A1', 'B', 'Aq', 'A', 'A1', 'B', 'Ah']],
+  ['A A B A', [F('A'), F('A', { shift: 1 }), F('B'), F('A', { end: 'home' })]],
+  ['A B A B', [F('A'), F('B'), F('A', { shift: 1 }), F('B', { end: 'home' })]],
+  ['A A′ B A″', [F('A'), F('A', { shift: 1 }), F('B'), F('A', { inv: true, end: 'home' })]],
+  ['A B C A', [F('A'), F('B'), F('C'), F('A', { end: 'home' })]],
+  ['8 bars', [F('A'), F('A', { shift: 1 }), F('B'), F('A', { end: 'question' }), F('A'), F('A', { shift: 1 }), F('B'), F('A', { end: 'home' })]],
+  ['Pickups', [F('A', { off: -2 }), F('A', { off: -2, shift: 1, end: 'question' }), F('B', { off: -2 }), F('A', { off: -2, end: 'home' })]],
+  ['Call & answer', [F('A', { part: 'first', len: 8 }), REST(8), F('A', { part: 'first', len: 8, shift: 2 }), REST(8), F('B'), F('A', { end: 'home' })]],
+  ['Half motifs', [F('A'), F('A', { part: 'first', len: 8 }), F('A', { part: 'first', len: 8, shift: 1 }), F('B', { part: 'second', len: 8 }), F('B', { part: 'second', len: 8, shift: -1 }), F('A', { end: 'home' })]],
+  ['Breathing', [F('A', { len: 20 }), F('A', { len: 20, shift: 1, end: 'question' }), F('B', { len: 24 }), F('A', { end: 'home' })]],
+  ['Off the beat', [F('A', { off: 2 }), F('A', { off: 2, shift: 1 }), F('B', { off: 4, len: 12 }), F('A', { end: 'home', len: 20 })]],
 ];
 function ensureMotif(id) {
-  if (S.motifs.some(m => m.id === id)) return;
+  if (!id || S.motifs.some(m => m.id === id)) return;
   const A = S.motifs[0], ns = sortN(A.notes.map(n => ({ ...n })));
   if (id === 'B') { const r = RHYTHMS[3][1]; S.motifs.push({ id, notes: refit(ns.map(n => ({ ...n, d: 4 - (n.d - (ns[0] || { d: 0 }).d) })), r) }); }
   else { const r = RHYTHMS[6][1]; S.motifs.push({ id, notes: refit(ns.map(n => ({ ...n, d: n.d + 2 })), r) }); }
 }
 function applyForm(spec) {
-  commit(() => {
-    S.blocks = spec.map(t => {
-      const id = t[0]; ensureMotif(id);
-      return { m: id, shift: t.includes('1') ? 1 : 0, inv: t.includes('inv'), rev: false, end: t.endsWith('h') ? 'home' : t.endsWith('q') ? 'question' : 'free' };
-    });
-    UI.block = 0;
-  });
+  commit(() => { spec.forEach(b => ensureMotif(b.m)); S.blocks = clone(spec); S.barChord = {}; UI.block = 0; });
   start('song');
 }
+const PX = 10;          // timeline: pixels per 16th (one bar = 160 px)
 function renderArrange() {
   const fb = $('forms'); fb.innerHTML = '';
   FORMS.forEach(([n, spec]) => fb.appendChild(btn(n, 'chip', () => applyForm(spec))));
-  const roots = chordRoots(), bx = $('blocks'); bx.innerHTML = '';
-  S.blocks.forEach((b, i) => {
-    const e = btn(`<span class="n">${i + 1}</span><b style="color:${colorOf(b.m)}">${b.m}</b><small>${varLabel(b) || '&nbsp;'}</small><small>${chord(roots[i]).name}</small>`,
-      'block' + (i === UI.block ? ' sel' : '') + (i === nowBar ? ' now' : ''), () => { selectBlock(i); });
-    e.dataset.i = i; bx.appendChild(e);
-  });
-  bx.appendChild(btn('＋', 'block add', () => commit(() => { S.blocks.push({ ...clone(S.blocks[UI.block] || S.blocks[S.blocks.length - 1]), notes: undefined }); UI.block = S.blocks.length - 1; }), { 'aria-label': 'Add bar' }));
+  renderLane();
   renderBlockPanel();
 }
-function selectBlock(i) { UI.block = i; UI.motif = S.blocks[i].m; UI.selNote = -1; render(); }
+function renderLane() {
+  const T = timeline(), roots = chordRoots(T), inner = $('lane-in');
+  let h = '';
+  for (let j = 0; j < T.bars; j++) {
+    const lead = j < T.leadBars;
+    h += `<div class="lbar" style="left:${j * STEPS * PX}px;width:${STEPS * PX}px"><span>${lead ? 'pickup' : j - T.leadBars + 1}</span><em>${lead ? '' : chordName(roots[j])}</em>` +
+      [1, 2, 3].map(q => `<i style="left:${q * 4 * PX}px"></i>`).join('') + '</div>';
+  }
+  T.clips.forEach(c => {
+    const b = c.b, col = colorOf(b.m), sel = c.i === UI.block;
+    if ((b.off || 0) !== 0) h += `<div class="ghost" style="left:${c.slot * PX}px;width:${c.len * PX}px"></div>`;
+    const w = c.len * PX, ds = c.notes.map(n => n.d), lo = Math.min(...ds, 0), hi = Math.max(...ds, 4), sp = Math.max(5, hi - lo);
+    const dots = c.notes.map(n => `<rect x="${n.s * PX + 1}" y="${46 - ((n.d - lo) / sp) * 38}" width="${Math.max(4, n.l * PX - 2)}" height="6" rx="3" fill="${col}"/>`).join('');
+    h += `<div class="clip${b.m || b.notes ? '' : ' rest'}${sel ? ' sel' : ''}${c.i === nowClip ? ' now' : ''}" data-i="${c.i}" style="left:${c.start * PX}px;width:${w}px;--c:${col}">` +
+      `<b>${b.m ? b.m : b.notes ? '✏️' : '⏸'}<small>${varLabel(b)}</small></b><svg width="${w}" height="56">${dots}</svg></div>`;
+  });
+  inner.style.width = T.total * PX + 40 + 'px';
+  inner.innerHTML = h;
+}
+// drag a clip sideways to shift it in time (snaps to 16ths); tap selects
+(() => {
+  const lane = $('lane'); let g = null;
+  lane.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.clip'); if (!el) return;
+    e.preventDefault(); lane.setPointerCapture(e.pointerId);
+    const i = +el.dataset.i;
+    g = { id: e.pointerId, i, x0: e.clientX, off0: S.blocks[i].off || 0, moved: false };
+  });
+  lane.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0; if (!g.moved && Math.abs(dx) < 8) return;
+    const off = Math.max(-16, Math.min(16, g.off0 + Math.round(dx / PX)));
+    if (!g.moved) { past.push(clone(S)); future = []; g.moved = true; UI.block = g.i; }
+    if (off !== S.blocks[g.i].off) { S.blocks[g.i].off = off; renderLane(); changedAudio(); }
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const i = g.i, moved = g.moved; g = null;
+    if (moved) { changed(); toast('Starts ' + fmtOff(S.blocks[i].off)); } else selectBlock(i);
+  };
+  lane.addEventListener('pointerup', end); lane.addEventListener('pointercancel', end);
+})();
+function fmtOff(o) {
+  if (!o) return 'on time';
+  const n = Math.abs(o), t = { 1: '1/16', 2: '⅛', 3: '3/16', 4: '1 beat', 6: '1½ beats', 8: '2 beats', 12: '3 beats', 16: '1 bar' }[n] || n + '/16';
+  return t + (o < 0 ? ' early' : ' late');
+}
+$('add-clip').onclick = () => commit(() => {
+  const cur = S.blocks[UI.block], m = (cur && cur.m) || UI.motif;
+  S.blocks.splice(UI.block + 1, 0, F(m)); UI.block++;
+});
+$('add-rest').onclick = () => commit(() => { S.blocks.splice(UI.block + 1, 0, REST(4)); UI.block++; });
+function selectBlock(i) { UI.block = i; if (S.blocks[i].m) UI.motif = S.blocks[i].m; UI.selNote = -1; render(); }
+const LENS = [[4, '¼ bar'], [8, '½ bar'], [12, '¾ bar'], [16, '1 bar'], [20, '1¼'], [24, '1½'], [32, '2 bars']];
 function renderBlockPanel() {
   const p = $('bpanel'), b = S.blocks[UI.block]; if (!b) { p.innerHTML = ''; return; }
-  const i = UI.block, col = colorOf(b.m), roots = chordRoots();
-  p.innerHTML = `<h3><span class="dot" style="background:${col}"></span>Bar ${i + 1} · motif ${b.m} ${b.notes ? '· ✏️ edited notes' : ''}</h3>`;
+  const i = UI.block, col = colorOf(b.m), T = timeline(), roots = chordRoots(T), sb = clipBar(T, i), isRest = !b.m && !b.notes;
+  p.innerHTML = `<h3><span class="dot" style="background:${col}"></span>Clip ${i + 1} · ${isRest ? 'pause' : b.m ? 'motif ' + b.m : 'own notes'} ${b.notes ? '· ✏️ edited notes' : ''}</h3>`;
   const set = (fn) => commit(() => { fn(S.blocks[UI.block]); });
   const lab = t => p.insertAdjacentHTML('beforeend', `<div class="lab">${t}</div>`);
-  lab('Motif');
-  const mc = document.createElement('div'); mc.className = 'chips';
-  S.motifs.forEach(m => mc.appendChild(btn(m.id, 'chip mot' + (m.id === b.m ? ' on' : ''), () => set(x => { x.m = m.id; delete x.notes; UI.motif = m.id; }))));
-  p.appendChild(mc);
+  const chips = (list, isOn, onPick) => { const c = document.createElement('div'); c.className = 'chips'; list.forEach(([v, t]) => c.appendChild(btn(t, 'chip' + (isOn(v) ? ' on' : ''), () => onPick(v)))); p.appendChild(c); };
+  lab(isRest ? 'Turn into a motif' : 'Motif');
+  chips([...S.motifs.map(m => [m.id, m.id]), [null, '⏸ Pause']], v => v === b.m && !(v === null && b.notes), v => set(x => { x.m = v; delete x.notes; if (v) UI.motif = v; }));
+  lab(isRest ? 'Pause length' : 'Length in the song' + (isRest ? '' : ' · extra time = a pause, less = cut'));
+  chips(LENS, v => clipLen(b) === v, v => set(x => { x.len = v; }));
+  if (!isRest) {
+    lab(`Start · ${fmtOff(b.off || 0)} (or drag the clip)`);
+    const st = document.createElement('div'); st.className = 'stepper';
+    st.appendChild(btn('−', '', () => set(x => { x.off = Math.max(-16, (x.off || 0) - 1); }), { 'aria-label': 'Earlier' }));
+    st.insertAdjacentHTML('beforeend', `<output>${b.off > 0 ? '+' : ''}${b.off || 0}<small style="display:block;font-size:.6rem;color:var(--muted)">16ths</small></output>`);
+    st.appendChild(btn('＋', '', () => set(x => { x.off = Math.min(16, (x.off || 0) + 1); }), { 'aria-label': 'Later' }));
+    p.appendChild(st);
+    chips([[-4, 'Pickup ¼'], [-2, 'Pickup ⅛'], [0, 'On the beat'], [2, '⅛ late'], [4, '¼ late']], v => (b.off || 0) === v, v => set(x => { x.off = v; }));
+  }
   if (b.notes) {
-    lab('This bar has its own notes');
+    lab('This clip has its own notes');
     const r = document.createElement('div'); r.className = 'row';
-    r.appendChild(btn('↺ Back to motif', '', () => set(x => { delete x.notes; })));
+    if (b.m) r.appendChild(btn('↺ Back to motif', '', () => set(x => { delete x.notes; })));
     r.appendChild(btn('✏️ Edit notes', '', () => go('notes')));
     p.appendChild(r);
-  } else {
+  } else if (b.m) {
+    lab('Part of the motif');
+    chips([['all', 'Whole'], ['first', '1st half'], ['second', '2nd half']], v => (b.part || 'all') === v, v => set(x => { x.part = v; if (v !== 'all' && clipLen(x) === 16) x.len = 8; if (v === 'all' && clipLen(x) === 8) x.len = 16; }));
     lab('Move by scale steps');
     const st = document.createElement('div'); st.className = 'stepper';
     st.appendChild(btn('−', '', () => set(x => { x.shift = (x.shift || 0) - 1; }), { 'aria-label': 'Lower' }));
@@ -917,25 +1053,24 @@ function renderBlockPanel() {
     const v = document.createElement('div'); v.className = 'chips';
     v.appendChild(btn('⇅ Upside down', 'chip' + (b.inv ? ' on' : ''), () => set(x => { x.inv = !x.inv; })));
     v.appendChild(btn('⟲ Backwards', 'chip' + (b.rev ? ' on' : ''), () => set(x => { x.rev = !x.rev; })));
-    v.appendChild(btn('🎲 Vary notes', 'chip', () => set(x => { x.notes = vary(blockNotes(x)); })));
+    v.appendChild(btn('🎲 Vary notes', 'chip', () => set(x => { x.notes = vary(clipNotes(x)); })));
     p.appendChild(v);
     lab('Ending');
-    const en = document.createElement('div'); en.className = 'chips';
-    [['free', 'As is'], ['question', '? Open (5th)'], ['home', '⌂ Home (tonic)']].forEach(([k, t]) => en.appendChild(btn(t, 'chip' + (b.end === k ? ' on' : ''), () => set(x => { x.end = k; }))));
-    p.appendChild(en);
+    chips([['free', 'As is'], ['question', '? Open (5th)'], ['home', '⌂ Home (tonic)']], k => b.end === k, k => set(x => { x.end = k; }));
   }
-  lab(`Chord · now ${chord(roots[i]).name}`);
+  lab(`Chord of bar ${sb + 1} · now ${chordName(roots[sb + T.leadBars])}`);
   const cc = document.createElement('div'); cc.className = 'chips';
-  cc.appendChild(btn('Auto', 'chip' + (b.chord == null ? ' on' : ''), () => set(x => { delete x.chord; })));
+  const cur = S.barChord[sb];
+  cc.appendChild(btn('Auto', 'chip' + (cur == null ? ' on' : ''), () => commit(() => { delete S.barChord[sb]; })));
   const hs = harmScale().st.length;
-  for (let r = 0; r < Math.min(7, hs); r++) { const c = chord(r); cc.appendChild(btn(`${c.name}<small>${c.rom}</small>`, 'chip' + (b.chord === r ? ' on' : ''), () => set(x => { x.chord = r; }))); }
+  for (let r = 0; r < Math.min(7, hs); r++) { const c = chord(r); cc.appendChild(btn(`${c.name}<small>${c.rom}</small>`, 'chip' + (cur === r ? ' on' : ''), () => commit(() => { S.barChord[sb] = r; }))); }
   p.appendChild(cc);
-  lab('Bar');
+  lab('Clip');
   const a = document.createElement('div'); a.className = 'row';
   a.appendChild(btn('◀', '', () => { if (i > 0) commit(() => { [S.blocks[i - 1], S.blocks[i]] = [S.blocks[i], S.blocks[i - 1]]; UI.block = i - 1; }); }, { 'aria-label': 'Move left' }));
   a.appendChild(btn('▶', '', () => { if (i < S.blocks.length - 1) commit(() => { [S.blocks[i + 1], S.blocks[i]] = [S.blocks[i], S.blocks[i + 1]]; UI.block = i + 1; }); }, { 'aria-label': 'Move right' }));
-  a.appendChild(btn('⧉', '', () => commit(() => { S.blocks.splice(i + 1, 0, clone(b)); UI.block = i + 1; }), { 'aria-label': 'Copy bar' }));
-  a.appendChild(btn('🗑', '', () => { if (S.blocks.length < 2) return toast('The song needs at least one bar'); commit(() => { S.blocks.splice(i, 1); UI.block = Math.max(0, i - 1); }); }, { 'aria-label': 'Delete bar' }));
+  a.appendChild(btn('⧉', '', () => commit(() => { S.blocks.splice(i + 1, 0, clone(b)); UI.block = i + 1; }), { 'aria-label': 'Copy clip' }));
+  a.appendChild(btn('🗑', '', () => { if (S.blocks.length < 2) return toast('The song needs at least one clip'); commit(() => { S.blocks.splice(i, 1); UI.block = Math.max(0, i - 1); }); }, { 'aria-label': 'Delete clip' }));
   a.appendChild(btn('✏️', '', () => go('notes'), { 'aria-label': 'Edit notes' }));
   p.appendChild(a);
 }
@@ -958,8 +1093,8 @@ function renderSound() {
   const sb = $('scales'); sb.innerHTML = '';
   Object.entries(SCALES).forEach(([id, s]) => sb.appendChild(btn(`${s.name}<small>${s.mood}</small>`, 'chip' + (id === S.scale ? ' on' : ''), () => { commit(() => { S.scale = id; }); play(); })));
   const pb = $('progs'); pb.innerHTML = '';
-  Object.entries(PROGS).forEach(([id, p]) => pb.appendChild(btn(`${p.name}<small>${p.desc}</small>`, 'chip' + (id === S.prog ? ' on' : ''), () => { commit(() => { S.prog = id; S.blocks.forEach(b => delete b.chord); }); play(); })));
-  $('chordline').textContent = '· ' + chordRoots().map(r => chord(r).name).join(' – ');
+  Object.entries(PROGS).forEach(([id, p]) => pb.appendChild(btn(`${p.name}<small>${p.desc}</small>`, 'chip' + (id === S.prog ? ' on' : ''), () => { commit(() => { S.prog = id; S.barChord = {}; }); play(); })));
+  $('chordline').textContent = '· ' + chordRoots().filter(r => r != null).map(r => chord(r).name).join(' – ');
   const bb = $('basses'); bb.innerHTML = '';
   Object.entries(BASS).forEach(([id, b]) => bb.appendChild(btn(`${b.name}<small>${b.desc}</small>`, 'chip' + (id === S.bass ? ' on' : ''), () => { commit(() => { S.bass = id; }); play(); })));
   const pd = $('pads-style'); pd.innerHTML = '';
@@ -973,7 +1108,7 @@ $('surprise').onclick = () => {
   commit(() => {
     const pick = a => a[Math.floor(Math.random() * a.length)];
     S.key = Math.floor(Math.random() * 12); S.scale = pick(Object.keys(SCALES)); S.bass = pick(Object.keys(BASS));
-    S.prog = pick(Object.keys(PROGS)); S.blocks.forEach(b => delete b.chord); S.drums = pick(Object.keys(DRUMS)); S.pad = pick(['pad', 'stabs', 'broken']);
+    S.prog = pick(Object.keys(PROGS)); S.barChord = {}; S.drums = pick(Object.keys(DRUMS)); S.pad = pick(['pad', 'stabs', 'broken']);
   });
   toast(`${key().n} ${sc().name} · ${PROGS[S.prog].name} · ${BASS[S.bass].name} bass`);
   start('song');
@@ -985,29 +1120,34 @@ $('surprise').onclick = () => {
 const RTOP = 11, RBOT = -4, ROWH = 40, COLW = 40;
 function editTarget() {
   const b = S.blocks[UI.block];
-  return UI.scope === 'motif' ? { notes: () => motif(b.m).notes, set: ns => { motif(b.m).notes = ns; } }
-    : { notes: () => b.notes || blockNotes(b), set: ns => { b.notes = ns; } };
+  if (!b.m) UI.scope = 'bar';
+  return UI.scope === 'motif' ? { notes: () => motif(b.m).notes, set: ns => { motif(b.m).notes = ns; }, len: STEPS }
+    : { notes: () => b.notes || clipNotes(b), set: ns => { b.notes = ns; }, len: clipLen(b) };
 }
 function renderNotes() {
   const b = S.blocks[UI.block]; if (!b) return;
   const sb = $('scope'); sb.innerHTML = '';
-  sb.appendChild(btn(`This bar (${UI.block + 1})`, UI.scope === 'bar' ? 'on' : '', () => { UI.scope = 'bar'; UI.selNote = -1; render(); }));
-  sb.appendChild(btn(`Motif ${b.m} (all its bars)`, UI.scope === 'motif' ? 'on' : '', () => { UI.scope = 'motif'; UI.selNote = -1; render(); }));
-  const c = chord(chordRoots()[UI.block]), col = colorOf(b.m);
+  const W = editTarget().len;
+  sb.appendChild(btn(`This clip (${UI.block + 1})`, UI.scope === 'bar' ? 'on' : '', () => { UI.scope = 'bar'; UI.selNote = -1; render(); }));
+  if (b.m) sb.appendChild(btn(`Motif ${b.m} (all its clips)`, UI.scope === 'motif' ? 'on' : '', () => { UI.scope = 'motif'; UI.selNote = -1; render(); }));
+  const T = timeline(), c = chord(chordRoots(T)[clipBar(T, UI.block) + T.leadBars] ?? 0), col = colorOf(b.m);
+  const cStart = T.clips[UI.block].start;
   const rows = $('rows'); let h = '';
   for (let d = RTOP; d >= RBOT; d--) {
     const m = degMidi(d), ct = c.pcs.includes(mod(m, 12)), tonic = mod(d, sc().st.length) === 0;
-    h += `<div class="rrow${ct ? ' ct' : ''}${tonic ? ' tonic' : ''}" style="width:${52 + STEPS * COLW}px"><div class="lbl">${nameOf(m)}<small>${spell(m).oct}</small></div></div>`;
+    h += `<div class="rrow${ct ? ' ct' : ''}${tonic ? ' tonic' : ''}" style="width:${52 + W * COLW}px"><div class="lbl">${nameOf(m)}<small>${spell(m).oct}</small></div></div>`;
   }
   rows.innerHTML = h;
   const layer = $('layer'), H = (RTOP - RBOT + 1) * ROWH;
-  layer.style.width = STEPS * COLW + 'px'; layer.style.height = H + 'px';
+  layer.style.width = W * COLW + 'px'; layer.style.height = H + 'px';
   let g = '';
-  for (let s = 0; s <= STEPS; s++) g += `<div class="gl${s % 4 === 0 ? ' b' : ''}" style="left:${s * COLW}px"></div>`;
+  // grid lines follow the song's real beats (the clip may start off the beat)
+  const ph = UI.scope === 'motif' ? 0 : mod(cStart, STEPS);
+  for (let s = 0; s <= W; s++) { const t = s + ph; g += `<div class="gl${t % 16 === 0 ? ' b bar' : t % 4 === 0 ? ' b' : ''}" style="left:${s * COLW}px"></div>`; }
   const ns = sortN(editTarget().notes().map(n => ({ ...n })));
   ns.forEach((n, i) => {
     const m = degMidi(n.d, n.a || 0), top = (RTOP - n.d) * ROWH;
-    g += `<div class="nt${i === UI.selNote ? ' sel' : ''}${UI.view === 'notes' && P && nowBar === UI.block && nowStep % STEPS >= n.s && nowStep % STEPS < n.s + n.l ? ' now' : ''}" data-i="${i}"
+    g += `<div class="nt${i === UI.selNote ? ' sel' : ''}" data-i="${i}"
       style="left:${n.s * COLW + 2}px;top:${top + 3}px;width:${n.l * COLW - 4}px;height:${ROWH - 6}px;background:${col}">${nameOf(m)}</div>`;
   });
   layer.innerHTML = g;
@@ -1015,15 +1155,15 @@ function renderNotes() {
   const acts = $('acts'); acts.innerHTML = '';
   const edit = fn => commit(() => { const t = editTarget(), arr = sortN(t.notes().map(n => ({ ...n }))); fn(arr); t.set(sortN(arr)); });
   [['−', 'Shorter', a => { if (a[UI.selNote].l > 1) a[UI.selNote].l--; }],
-    ['＋', 'Longer', a => { const n = a[UI.selNote]; if (n.s + n.l < STEPS) { const rest = carve(a.filter(x => x !== n), n.s, n.s + n.l + 1); a.length = 0; n.l++; a.push(...rest, n); } }],
+    ['＋', 'Longer', a => { const n = a[UI.selNote]; if (n.s + n.l < W) { const rest = carve(a.filter(x => x !== n), n.s, n.s + n.l + 1); a.length = 0; n.l++; a.push(...rest, n); } }],
     ['♭', 'Flat', a => { a[UI.selNote].a = Math.max(-1, (a[UI.selNote].a || 0) - 1); }],
     ['♯', 'Sharp', a => { a[UI.selNote].a = Math.min(1, (a[UI.selNote].a || 0) + 1); }],
     ['🗑', 'Delete', a => { a.splice(UI.selNote, 1); UI.selNote = -1; }],
   ].forEach(([t, label, fn]) => { const x = liftBtn(t, () => edit(fn), { 'aria-label': label }); x.disabled = !sel; acts.appendChild(x); });
-  acts.appendChild(liftBtn('▶', () => start('song', UI.block * STEPS), { 'aria-label': 'Play from this bar' }));
+  acts.appendChild(liftBtn('▶', () => start('song', clipFrom(UI.block)), { 'aria-label': 'Play from this clip' }));
   $('n-hint').textContent = UI.scope === 'motif'
-    ? `Changes go into motif ${b.m}, so every ${b.m} bar follows (variations still apply). Green rows = notes of the chord ${c.name}.`
-    : `Changes stay in bar ${UI.block + 1} only. Tap empty space to add a note, drag a note to move it, tap it to select. Green rows = notes of the chord ${c.name}.`;
+    ? `Changes go into motif ${b.m}, so every ${b.m} clip follows (variations still apply). Green rows = notes of the chord ${c.name}.`
+    : `Changes stay in clip ${UI.block + 1} only. Tap empty space to add a note, drag a note to move it, tap it to select. Green rows = notes of the chord ${c.name}.`;
 }
 // roll gestures: tap empty = add, drag a note = move, tap a note = select
 (() => {
@@ -1043,7 +1183,7 @@ function renderNotes() {
     const c = cell(e), ds = c.s - g.start.s, dd = c.d - g.start.d;
     if (!ds && !dd && !g.moved) return;
     if (!g.moved) { past.push(clone(S)); future = []; g.moved = true; }
-    const n = { ...g.n0, s: Math.max(0, Math.min(STEPS - g.n0.l, g.n0.s + ds)), d: Math.max(RBOT, Math.min(RTOP, g.n0.d + dd)) };
+    const W = editTarget().len, n = { ...g.n0, s: Math.max(0, Math.min(W - g.n0.l, g.n0.s + ds)), d: Math.max(RBOT, Math.min(RTOP, g.n0.d + dd)) };
     const t = editTarget(), others = carve(g.orig.filter((_, k) => k !== g.i), n.s, n.s + n.l);
     const prev = g.last; g.last = n;
     t.set(sortN([...others, n])); UI.selNote = sortN([...others, n]).indexOf(n);
@@ -1053,9 +1193,9 @@ function renderNotes() {
   const end = e => {
     if (!g || e.pointerId !== g.id) return;
     if (g.tap && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10 && e.type === 'pointerup') {
-      const c = cell(e);
-      if (c.s >= 0 && c.s < STEPS && c.d >= RBOT && c.d <= RTOP) commit(() => {
-        const t = editTarget(), n = { s: c.s, l: Math.min(2, STEPS - c.s), d: c.d, a: 0 };
+      const c = cell(e), W = editTarget().len;
+      if (c.s >= 0 && c.s < W && c.d >= RBOT && c.d <= RTOP) commit(() => {
+        const t = editTarget(), n = { s: c.s, l: Math.min(2, W - c.s), d: c.d, a: 0 };
         const arr = sortN([...carve(t.notes().map(x => ({ ...x })), n.s, n.s + n.l), n]); t.set(arr); UI.selNote = arr.indexOf(n);
         tapNote(degMidi(n.d));
       });
@@ -1069,20 +1209,23 @@ function renderNotes() {
 // Song strip, tabs, transport buttons
 // =====================================================================
 function renderStrip() {
-  const roots = chordRoots(), st = $('strip'); st.innerHTML = '';
+  const T = timeline(), roots = chordRoots(T), st = $('strip'); st.innerHTML = '';
   S.blocks.forEach((b, i) => {
-    const t = btn(`<i>${i + 1}</i><b style="color:${colorOf(b.m)}">${b.m}<span style="font-size:.7rem">${varLabel(b)}</span></b><small>${chord(roots[i]).name}</small>`,
-      'tile' + (i === UI.block ? ' sel' : '') + (i === nowBar ? ' now' : ''), () => selectBlock(i));
+    const rest = !b.m && !b.notes;
+    const t = btn(`<i>${i + 1}</i><b style="color:${colorOf(b.m)}">${rest ? '⏸' : b.m || '✏️'}<span style="font-size:.7rem">${varLabel(b)}</span></b><small>${rest ? 'pause' : chordName(roots[clipBar(T, i) + T.leadBars])}</small>`,
+      'tile' + (rest ? ' rest' : '') + (i === UI.block ? ' sel' : '') + (i === nowClip ? ' now' : ''), () => selectBlock(i));
+    t.style.width = Math.max(48, clipLen(b) * 3.6) + 'px';      // as long as it lasts
     st.appendChild(t);
   });
 }
 function markNow() {
-  document.querySelectorAll('#strip .tile').forEach((t, i) => t.classList.toggle('now', i === nowBar));
-  document.querySelectorAll('#blocks .block[data-i]').forEach(t => t.classList.toggle('now', +t.dataset.i === nowBar));
+  document.querySelectorAll('#strip .tile').forEach((t, i) => t.classList.toggle('now', i === nowClip));
+  document.querySelectorAll('#lane .clip').forEach(t => t.classList.toggle('now', +t.dataset.i === nowClip));
   if (UI.view === 'rhythm') document.querySelectorAll('#pads .pad').forEach((p, i) => p.classList.toggle('now', P && P.mode === 'motif' && nowStep === i));
   if (UI.view === 'notes') document.querySelectorAll('#layer .nt').forEach(el => {
-    const ns = sortN(editTarget().notes().map(n => ({ ...n }))), n = ns[+el.dataset.i], s = nowStep % STEPS;
-    el.classList.toggle('now', !!P && nowBar === UI.block && n && s >= n.s && s < n.s + n.l);
+    const ns = sortN(editTarget().notes().map(n => ({ ...n }))), n = ns[+el.dataset.i];
+    const c = P && P.plan.T && P.plan.T.clips[UI.block], s = c ? nowStep - c.start : -1;
+    el.classList.toggle('now', !!c && UI.scope === 'bar' && n && s >= n.s && s < n.s + n.l);
   });
 }
 function updatePlayBtn() {
@@ -1092,7 +1235,7 @@ function updatePlayBtn() {
   $('loop').classList.toggle('on', S.loop);
 }
 $('play').onclick = () => { if (P) stop(); else start(UI.view === 'rhythm' ? 'motif' : 'song'); };
-$('from').onclick = () => start('song', UI.block * STEPS);
+$('from').onclick = () => start('song', clipFrom(UI.block));
 $('loop').onclick = () => { S.loop = !S.loop; save(); updatePlayBtn(); toast(S.loop ? '🔁 Loop on' : 'Loop off'); };
 $('undo').onclick = undo; $('redo').onclick = redo;
 function go(v) { UI.view = v; if (v === 'notes') UI.selNote = -1; render(); if (v === 'notes') centerRoll(); $('content').scrollTop = 0; }
@@ -1142,22 +1285,27 @@ function pieces(p, len) {
   }
   return out;
 }
-function barLines(i, roots) {
-  const ch = roots.map(chord);
-  const mel = blockNotes(S.blocks[i]).map(n => ({ s: n.s, l: n.l, m: degMidi(n.d, n.a || 0) }));
-  const bass = BASS[S.bass].f(ch[i], ch[(i + 1) % ch.length]).map(n => ({ s: n.s, l: n.l, m: n.m }));
-  return [sortN(mel), sortN(bass)];
+// every bar of the timeline: melody (notes crossing a bar line are split and
+// tied), bass line, chord
+function barsData() {
+  const T = timeline(), line = melodyLine(T), ch = chordRoots(T).map(r => (r == null ? null : chord(r))), first = ch.find(Boolean);
+  return Array.from({ length: T.bars }, (_, j) => {
+    const c = ch[j];
+    const bass = c ? sortN(BASS[S.bass].f(c, ch[j + 1] || first).map(n => ({ s: n.s, l: n.l, m: n.m }))) : [];
+    return { lines: [barNotes(line, j), bass], chord: c };
+  });
 }
 function toMEI() {
-  const roots = chordRoots(), sig = keySig(), ks = sig === 0 ? '0' : Math.abs(sig) + (sig > 0 ? 's' : 'f');
+  const sig = keySig(), ks = sig === 0 ? '0' : Math.abs(sig) + (sig > 0 ? 's' : 'f');
   const sigAlt = L => { const order = sig > 0 ? [3, 0, 4, 1, 5, 2, 6] : [6, 2, 5, 1, 4, 0, 3]; return order.slice(0, Math.abs(sig)).includes(L) ? Math.sign(sig) : 0; };
   const ACC = { '-2': 'ff', '-1': 'f', 0: 'n', 1: 's', 2: 'x' };
   let id = 0, out = '<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>Motif sketch</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score>';
   out += `<scoreDef midi.bpm="${S.tempo}"><keySig sig="${ks}"/><meterSig count="4" unit="4"/><staffGrp symbol="brace" bar.thru="true">` +
     '<staffDef n="1" lines="5"><clef shape="G" line="2"/></staffDef><staffDef n="2" lines="5"><clef shape="F" line="4"/></staffDef></staffGrp></scoreDef><section>';
-  S.blocks.forEach((b, i) => {
-    out += `<measure n="${i + 1}"${i === S.blocks.length - 1 ? ' right="end"' : ''}>`;
-    barLines(i, roots).forEach((line, si) => {
+  const bars = barsData();
+  bars.forEach((bar, i) => {
+    out += `<measure n="${i + 1}"${i === bars.length - 1 ? ' right="end"' : ''}>`;
+    bar.lines.forEach((line, si) => {
       const state = {};
       out += `<staff n="${si + 1}"><layer n="1">`;
       let p = 0;
@@ -1166,11 +1314,12 @@ function toMEI() {
         if (n.s < p) return;
         if (n.s > p) rest(p, n.s - p);
         const sp = spell(n.m), k = sp.L + '/' + sp.oct, cur = k in state ? state[k] : sigAlt(sp.L);
-        const acc = sp.alt !== cur ? ` accid="${ACC[sp.alt]}"` : ''; state[k] = sp.alt;
+        const acc = sp.alt !== cur && !n.tieIn ? ` accid="${ACC[sp.alt]}"` : ''; state[k] = sp.alt;
         const ges = sp.alt ? ` accid.ges="${ACC[sp.alt]}"` : '';
         const ps = pieces(n.s, Math.min(n.l, STEPS - n.s));
         ps.forEach((v, j) => {
-          const tie = ps.length > 1 ? ` tie="${j === 0 ? 'i' : j === ps.length - 1 ? 't' : 'm'}"` : '';
+          const into = j > 0 || n.tieIn, onward = j < ps.length - 1 || n.tieOut;     // ties inside the bar and over bar lines
+          const tie = into || onward ? ` tie="${into && onward ? 'm' : into ? 't' : 'i'}"` : '';
           out += `<note xml:id="n${id++}" pname="${LETTERS[sp.L].toLowerCase()}" oct="${sp.oct}" dur="${DUR[v][0]}"${DUR[v][1] ? ' dots="1"' : ''}${j === 0 ? acc : ''}${ges}${tie}/>`;
         });
         p = n.s + Math.min(n.l, STEPS - n.s);
@@ -1178,7 +1327,8 @@ function toMEI() {
       if (p < STEPS) rest(p, STEPS - p);
       out += '</layer></staff>';
     });
-    out += `<harm staff="1" tstamp="1" place="above">${chord(roots[i]).name.replace('♭', 'b').replace('♯', '#')}</harm></measure>`;
+    if (bar.chord) out += `<harm staff="1" tstamp="1" place="above">${bar.chord.name.replace('♭', 'b').replace('♯', '#')}</harm>`;
+    out += '</measure>';
   });
   return out + '</section></score></mdiv></body></music></mei>';
 }
@@ -1202,7 +1352,7 @@ async function showScore() {
     tk.setOptions({ scale, pageWidth: Math.round(width * 100 / scale), pageMarginLeft: 20, pageMarginRight: 20, pageMarginTop: 30, adjustPageHeight: true, breaks: 'auto', footer: 'none', header: 'none' });
     tk.loadData(toMEI());
     let svg = ''; for (let p = 1; p <= tk.getPageCount(); p++) svg += tk.renderToSVG(p);
-    w.innerHTML = `<p style="margin:4px 8px;color:#555;font-size:.9rem">${key().n} ${sc().name} · ${S.tempo} bpm · ${S.blocks.length} bars</p>` + svg;
+    w.innerHTML = `<p style="margin:4px 8px;color:#555;font-size:.9rem">${key().n} ${sc().name} · ${S.tempo} bpm · ${timeline().bars} bars</p>` + svg;
   } catch (e) { w.innerHTML = '<p style="padding:20px;color:#a00">Could not load the notation library (are you offline?)</p>'; }
 }
 $('score-btn').onclick = showScore;
@@ -1215,13 +1365,13 @@ $('midi-btn').onclick = async () => {
 };
 // Music Editor score format 2 (ticks: 64 per whole note → 4 per 16th)
 function toEditorScore() {
-  const roots = chordRoots(), sig = keySig();
+  const sig = keySig();
   const mk = (s, v, m) => { let sp = spell(m); if (Math.abs(sp.alt) > 1) { const pc = mod(m, 12); const L = LETTERS.findIndex((_, j) => NAT[j] === pc); sp = L >= 0 ? { L, alt: 0, oct: Math.floor(m / 12) - 1 } : { L: LETTERS.findIndex((_, j) => NAT[j] === pc - 1), alt: 1, oct: Math.floor(m / 12) - 1 }; }
     return { id: 'x' + Math.random().toString(36).slice(2, 9), start: s * 4, dur: DUR[v][0], dots: DUR[v][1], step: LETTERS[sp.L], oct: sp.oct, alter: sp.alt }; };
   return {
     format: 2, title: 'Motif sketch', composer: '', tempo: S.tempo, key: sig, meter: { count: 4, unit: 4 },
     staves: [{ name: 'Melody', clef: 'G', line: 2, muted: false }, { name: 'Bass', clef: 'F', line: 4, muted: false }],
-    measures: S.blocks.map((_, i) => ({ staves: barLines(i, roots).map(line => {
+    measures: barsData().map(bar => ({ staves: bar.lines.map(line => {
       const out = []; let p = 0;
       line.forEach(n => { if (n.s < p) return; let s = n.s; pieces(n.s, Math.min(n.l, STEPS - n.s)).forEach(v => { out.push(mk(s, v, n.m)); s += v; }); p = s; });
       return out;
