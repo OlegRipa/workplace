@@ -248,6 +248,8 @@
       <div class="row"><button id="save-btn">💾 Save</button><button id="new-btn">🆕 New song</button></div>
       <div class="row" style="margin-top:8px"><button id="dl-btn">⬇ Download file</button><button id="ul-btn">⬆ Open file</button></div>
       <input type="file" id="ul-file" accept=".json,application/json,text/plain" hidden>
+      <h2>Save as MP3</h2>
+      <div class="row" id="mp3-row"><button id="mp3-motif"></button><button id="mp3-sec"></button><button id="mp3-song">📚 Song</button></div>
       <p class="hint" style="margin-top:8px">Songs are kept in this browser. A downloaded <b>.motif.json</b> file opens here on any device.</p>
       <h2>Saved in this browser</h2>
       <div id="lib"></div>
@@ -706,27 +708,31 @@ function loadSample(sm) {
 }
 for (let m = 33; m <= 96; m += 3) loadSample(sampleFor(m)).catch(() => {});
 let live = [];
-function piano(midi, when, dur, gain = 1) {
+// R (optional): render into another context (MP3 export) instead of the speakers
+function piano(midi, when, dur, gain = 1, R) {
   const sm = sampleFor(midi), b = bufs[sm]; if (!b) { loadSample(sm); return; }
-  const c = audio(), src = c.createBufferSource(), g = c.createGain();
+  const c = R ? R.c : audio(), src = c.createBufferSource(), g = c.createGain();
   src.buffer = b; src.playbackRate.value = Math.pow(2, (midi - sm) / 12);
-  src.connect(g).connect(master);
-  const t = Math.max(when ?? 0, c.currentTime + 0.005), end = t + Math.max(0.1, dur ?? 0.5);
+  src.connect(g).connect(R ? R.dest : master);
+  const t = R ? when : Math.max(when ?? 0, c.currentTime + 0.005), end = t + Math.max(0.1, dur ?? 0.5);
   g.gain.setValueAtTime(gain, t); g.gain.setValueAtTime(gain, end); g.gain.setTargetAtTime(0, end, 0.06);
-  src.start(t); src.stop(end + 0.4); live.push(src);
+  src.start(t); src.stop(end + 0.4);
+  if (R) return;
+  live.push(src);
   src.onended = () => { const i = live.indexOf(src); if (i >= 0) live.splice(i, 1); };
 }
-function drum(kind, t) {
-  const c = audio(), g = c.createGain(); g.connect(master);
+function drum(kind, t, R) {
+  const c = R ? R.c : audio(), g = c.createGain(), nb = R ? R.noise : noiseBuf, lv = R ? [] : live;
+  g.connect(R ? R.dest : master);
   if (kind === 'k') {
     const o = c.createOscillator(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
-    g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.32); o.connect(g); o.start(t); o.stop(t + 0.35); live.push(o);
+    g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.32); o.connect(g); o.start(t); o.stop(t + 0.35); lv.push(o);
   } else {
-    const n = c.createBufferSource(); n.buffer = noiseBuf; const f = c.createBiquadFilter();
+    const n = c.createBufferSource(); n.buffer = nb; const f = c.createBiquadFilter();
     if (kind === 's') { f.type = 'bandpass'; f.frequency.value = 1800; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); }
     else if (kind === 'h') { f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); }
     else { f.type = 'highpass'; f.frequency.value = 2500; g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03); }
-    n.connect(f).connect(g); n.start(t); n.stop(t + 0.25); live.push(n);
+    n.connect(f).connect(g); n.start(t); n.stop(t + 0.25); lv.push(n);
   }
 }
 const GAIN = { mel: 1, bass: 0.8, pad: 0.28 };
@@ -1271,9 +1277,95 @@ function renderSong() {
   const tb = orderSecs().reduce((a, x) => a + timeline(x).bars, 0);
   $('play-all').textContent = `▶ Play whole song · ${Math.round(tb * 4 * 60 / S.tempo)} s`;
   renderLib();
+  $('mp3-motif').textContent = `🎵 Motif ${UI.motif}`;
+  $('mp3-sec').textContent = `📄 ${cur.name}`;
 }
 $('play-all').onclick = () => { S.all = true; save(); start('full'); };
 $('song-name').addEventListener('change', e => { const v = e.target.value.trim().slice(0, 60) || 'My song'; if (v !== S.name) commit(() => { S.name = v; }); });
+
+// ---- audio files: render faster than real time, then encode to MP3 ----
+let lame = null;
+function lameReady() {
+  if (lame) return lame;
+  lame = new Promise((ok, no) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+    sc.onload = () => (window.lamejs ? ok(window.lamejs) : no(new Error('no encoder')));
+    sc.onerror = () => { lame = null; no(new Error('offline')); };
+    document.head.appendChild(sc);
+  });
+  return lame;
+}
+function exportEvents(what) {
+  if (what === 'motif') {           // the motif twice, with its root bass (no click)
+    const ns = sortN(motif(UI.motif).notes.map(n => ({ ...n }))), ev = [];
+    for (const o of [0, STEPS]) {
+      ns.forEach(n => ev.push({ t: o + n.s, l: n.l, m: degMidi(n.d, n.a || 0), v: 'mel' }));
+      BASS.root.f(chord(0)).forEach(n => ev.push({ t: o + n.s, l: n.l, m: n.m, v: 'bass' }));
+    }
+    return { ev, len: 2 * STEPS };
+  }
+  return songEvents(songPlan(what === 'song' ? orderSecs() : [curSec()]));
+}
+async function renderAudio(what) {
+  const plan = exportEvents(what), sd = stepDur(), rate = 44100;
+  const notes = plan.ev.filter(e => e.m != null);
+  await Promise.all([...new Set(notes.map(e => sampleFor(e.m)))].map(loadSample));
+  const secs = plan.len * sd + 2.2;
+  const c = new OfflineAudioContext(1, Math.ceil(secs * rate), rate);
+  const dest = c.createGain(); dest.gain.value = 0.85; dest.connect(c.destination);
+  const noise = c.createBuffer(1, rate / 2, rate), nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const R = { c, dest, noise }, t0 = 0.05;
+  plan.ev.forEach(e => {
+    const t = t0 + e.t * sd;
+    if (e.v === 'mel' || e.v === 'bass' || e.v === 'pad') piano(e.m, t, e.l * sd - 0.02, GAIN[e.v], R);
+    else if (e.v !== 'c') drum(e.v, t, R);
+  });
+  const out = (await c.startRendering()).getChannelData(0);
+  let peak = 0; for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+  const k = peak > 0.97 ? 0.97 / peak : 1, pcm = new Int16Array(out.length);   // no clipping
+  for (let i = 0; i < out.length; i++) pcm[i] = Math.round(out[i] * k * 32767);
+  return { pcm, rate };
+}
+function wavBlob(pcm, rate) {
+  const b = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(b), w = (o, t) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  new Int16Array(b, 44).set(pcm); return new Blob([b], { type: 'audio/wav' });
+}
+async function mp3Blob(pcm, rate) {
+  const L = await lameReady(), enc = new L.Mp3Encoder(1, rate, 160), parts = [];
+  for (let i = 0; i < pcm.length; i += 1152 * 64) {
+    for (let j = i; j < Math.min(i + 1152 * 64, pcm.length); j += 1152) { const d = enc.encodeBuffer(pcm.subarray(j, j + 1152)); if (d.length) parts.push(new Uint8Array(d)); }
+    await new Promise(r => setTimeout(r));          // keep the page responsive
+  }
+  const d = enc.flush(); if (d.length) parts.push(new Uint8Array(d));
+  return new Blob(parts, { type: 'audio/mpeg' });
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+let exporting = false;
+async function exportAudio(what) {
+  if (exporting) return; exporting = true;
+  const label = what === 'motif' ? 'motif-' + UI.motif : what === 'section' ? curSec().name : '';
+  const base = fileName('').replace(/\.$/, '') + (label ? '-' + label.replace(/[^\w\-]+/g, '') : '');
+  document.querySelectorAll('#mp3-row button').forEach(b => (b.disabled = true));
+  toast('🎧 Making the audio…');
+  try {
+    const { pcm, rate } = await renderAudio(what);
+    let blob, ext = '.mp3';
+    try { blob = await mp3Blob(pcm, rate); }
+    catch (e) { blob = wavBlob(pcm, rate); ext = '.wav'; }
+    download(blob, base + ext);
+    toast(ext === '.mp3' ? `⬇ ${base}.mp3` : `MP3 encoder could not load (offline?) – saved ${base}.wav instead`);
+  } catch (e) { toast('Could not make the audio: ' + (e && e.message || e)); }
+  finally { exporting = false; document.querySelectorAll('#mp3-row button').forEach(b => (b.disabled = false)); }
+}
+$('mp3-motif').onclick = () => exportAudio('motif');
+$('mp3-sec').onclick = () => exportAudio('section');
+$('mp3-song').onclick = () => exportAudio('song');
 
 // ---- library in the browser + files ----
 const LIB = 'motif-studio-songs-v1';
