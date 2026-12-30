@@ -57,6 +57,32 @@
     .chips.scrollx { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -2px; padding: 2px; }
     .chips.scrollx::-webkit-scrollbar { display: none; }
     .chips.scrollx .chip { flex: none; }
+    .crumbs { display: flex; gap: 4px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+    .crumbs button { flex: none; font-weight: 800; padding: 0 12px; border-radius: 22px; }
+    .crumbs span { color: var(--faint); }
+    #v-form .row button.listen { background: #24402e; border-color: #3a7a4f; font-weight: 800; flex: 1.4; }
+    #v-form { touch-action: pan-y; }
+    #board { display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); gap: 8px; touch-action: pan-y; min-height: 120px; }
+    #board.zin { animation: zin .22s ease-out; } #board.zout { animation: zout .22s ease-out; }
+    @keyframes zin { from { transform: scale(.82); opacity: .3; } } @keyframes zout { from { transform: scale(1.15); opacity: .3; } }
+    .fcard { position: relative; background: var(--panel); border: 2px solid var(--c, var(--line)); border-radius: 16px; padding: 8px 8px 6px; min-height: 96px;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; cursor: grab; }
+    .fcard.sel { box-shadow: 0 0 0 3px #fff; }
+    .fcard.playing { box-shadow: 0 0 0 3px var(--good); }
+    .fcard.rest { border-style: dashed; background: transparent; }
+    .fcard .prog { position: absolute; left: 0; top: 0; height: 4px; background: var(--good); width: 0; }
+    .fcard .big { font-size: 1.6rem; font-weight: 900; color: var(--c, var(--text)); line-height: 1.05; }
+    .fcard .big small { font-size: .75rem; font-weight: 700; color: var(--muted); margin-left: 4px; }
+    .fcard .sub { font-size: .75rem; color: var(--muted); margin-top: 2px; min-height: 1em; }
+    .fcard .mot { font-weight: 800; font-size: .85rem; letter-spacing: .02em; margin-top: 2px; word-spacing: 1px; }
+    .fcard svg { display: block; width: 100%; height: 34px; background: #0d0f13; border-radius: 8px; margin: 5px 0; }
+    .fcard .cb { display: flex; gap: 4px; }
+    .fcard .cb button { flex: 1; min-width: 0; padding: 0; min-height: 44px; font-size: 1rem; }
+    .fcard.lifted { position: fixed; z-index: 30; pointer-events: none; opacity: .92; transform: scale(1.05) rotate(-1.5deg); box-shadow: 0 12px 30px rgba(0,0,0,.6); }
+    .fslot { border: 2px dashed #4ea1ff; border-radius: 16px; background: rgba(78,161,255,.08); }
+    .fpal { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .fpal button { font-weight: 800; border-radius: 22px; }
+    #f-tools .panel { margin-top: 12px; }
     button.try { width: 100%; height: auto; min-height: 60px; padding: 8px 14px; border: 0; color: #1b1300; font-weight: 800; font-size: 1.05rem; text-align: left;
       background: linear-gradient(90deg, #ffcf6b, #ff9ec7); box-shadow: 0 4px 0 #a8566f; margin-bottom: 4px; }
     button.try small { display: block; font-weight: 600; font-size: .8rem; opacity: .8; }
@@ -189,7 +215,7 @@
     #play.stop { background: linear-gradient(#ff8a80, #e5534b); box-shadow: 0 4px 0 #9c2f29; }
     .playrow button { height: 54px; }
     #loop.on { background: #2b3a52; color: #fff; border-color: #4ea1ff; }
-    .tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+    .tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
     .tab { border: 0; background: transparent; min-height: 52px; padding: 2px 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       font-size: .7rem; font-weight: 700; color: var(--muted); gap: 1px; border-radius: 12px; }
     .tab span { font-size: 1.25rem; }
@@ -266,6 +292,15 @@
       <div class="panel" id="bpanel"></div>
     </section>
 
+    <!-- Form: zoomable cards – song letters › phrases of a section › motifs of a phrase -->
+    <section class="view" id="v-form">
+      <div class="crumbs" id="f-crumbs"></div>
+      <div class="row" style="margin-top:8px"><button id="f-out" aria-label="Zoom out">－ Out</button><button id="f-listen" class="listen">▶ Listen</button><button id="f-in" aria-label="Zoom in">In ＋</button></div>
+      <p class="hint" id="f-hint" style="margin:8px 2px"></p>
+      <div id="board"></div>
+      <div id="f-tools"></div>
+    </section>
+
     <!-- Explore: generated structures to listen to -->
     <section class="view" id="v-explore">
       <div class="row"><button id="ex-back" style="flex:none">‹ Back</button><b style="font-size:1.1rem;margin-left:4px">✨ Try structures</b></div>
@@ -338,6 +373,7 @@
       <button class="tab" data-v="rhythm"><span>🥁</span>Rhythm</button>
       <button class="tab" data-v="melody"><span>🎵</span>Melody</button>
       <button class="tab" data-v="arrange"><span>🧱</span>Arrange</button>
+      <button class="tab" data-v="form"><span>🗂️</span>Form</button>
       <button class="tab" data-v="song"><span>📚</span>Song</button>
       <button class="tab" data-v="sound"><span>🎹</span>Sound</button>
       <button class="tab" data-v="notes"><span>✏️</span>Notes</button>
@@ -1496,6 +1532,284 @@ $('ul-file').onchange = async e => {
 };
 
 // =====================================================================
+// 🗂️ Form: cards on three zoom levels
+//   song    – the song order as letters (A, B, A′ …), one card per entry
+//   sec     – the phrases of a section (two phrases = a period)
+//   phr     – the motif / pause clips of one phrase
+// Hold a card to drag it, tap to open (or select), pinch to zoom.
+// =====================================================================
+const secById = id => S.sections.find(x => x.id === id);
+// phrase = run of clips; b.ph marks a phrase start. Sections without marks split every 4 bars.
+function phrasesOf(sec) {
+  const g = []; let pos = 0;
+  sec.blocks.forEach((b, i) => {
+    const brk = !g.length || (sec.phx ? b.ph : pos >= 64 * g.length);
+    if (brk) g.push([]); g[g.length - 1].push(i); pos += clipLen(b);
+  });
+  return g;
+}
+function setPhrases(sec, groups) {           // groups: arrays of blocks
+  sec.blocks = groups.flat(); sec.blocks.forEach(b => delete b.ph);
+  groups.forEach(gr => { if (gr[0]) gr[0].ph = true; }); sec.phx = true;
+}
+const groupsOf = sec => phrasesOf(sec).map(g => g.map(i => sec.blocks[i]));
+function formLetters() {
+  const base = {}, out = {};
+  const root = id => { let x = secById(id), d = 0; while (x && x.of && secById(x.of) && d < 6) { x = secById(x.of); d++; } return [x ? x.id : id, d]; };
+  [...S.song, ...S.sections.map(x => x.id)].forEach(id => { const [r, d] = root(id); if (!(r in base)) base[r] = LETTERS_M[Object.keys(base).length] || '?'; out[id] = base[r] + '′'.repeat(d); });
+  return out;
+}
+function lineSVG(line, total, lead = 0) {
+  const W = 300, H = 34, x = t => (t / Math.max(1, total)) * W;
+  const ds = line.map(n => n.d), lo = Math.min(...ds, 0), hi = Math.max(...ds, 5), sp = Math.max(6, hi - lo);
+  let g = '';
+  for (let j = 1; j < total / STEPS; j++) g += `<line x1="${x(j * STEPS)}" x2="${x(j * STEPS)}" y1="0" y2="${H}" stroke="#262b35"/>`;
+  line.forEach(n => { g += `<rect x="${x(n.s) + .5}" y="${H - 5 - ((n.d - lo) / sp) * (H - 10)}" width="${Math.max(2, x(n.l) - 1)}" height="3.5" rx="1.7" fill="${colorOf(n.mid)}"/>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
+}
+// a throw-away state that plays only these clips (a phrase, a clip, a section)
+function tmpState(blocks) {
+  const st = clone(S); st.sections.push({ id: 'tmp', name: 'tmp', blocks: clone(blocks), barChord: {} }); st.song = ['tmp']; st.sec = 'tmp'; return bind(st);
+}
+const tmpPlan = blocks => withState(tmpState(blocks), () => songPlan([curSec()]));
+function listenTo(tag, blocks, force) {
+  if (P && P.tag === tag && !force) return stop();
+  start('preview', 0, { state: tmpState(blocks), idx: -1 }); P.tag = tag; markNow();
+}
+const motText = blocks => blocks.map(b => b.m ? `<span style="color:${colorOf(b.m)}">${b.m}${varLabel(b)}</span>` : b.notes ? '✏️' : '·').join(' ');
+const endOf = blocks => { const l = [...blocks].reverse().find(b => b.m || b.notes); return !l ? '' : l.end === 'home' ? '⌂ home' : l.end === 'question' ? '? open' : ''; };
+// a variation of a set of clips; returns a description
+function varyBlocks(blocks, r = Math.random) {
+  const ms = blocks.filter(b => b.m && !b.notes); if (!ms.length) return 'nothing to vary';
+  const kinds = ['up', 'down', 'inv', 'rev', 'notes', 'end', 'pickup'];
+  const k = kinds[Math.floor(r() * kinds.length)], mid = ms[Math.floor(r() * ms.length)], last = ms[ms.length - 1];
+  if (k === 'up') { ms.slice(0, -1).forEach(b => (b.shift = (b.shift || 0) + 1)); return 'moved a step up'; }
+  if (k === 'down') { ms.slice(0, -1).forEach(b => (b.shift = (b.shift || 0) - 1)); return 'moved a step down'; }
+  if (k === 'inv') { mid.inv = !mid.inv; return `${mid.m} turned upside down`; }
+  if (k === 'rev') { mid.rev = !mid.rev; return `${mid.m} backwards`; }
+  if (k === 'notes') { mid.notes = vary(clipNotes(mid)); return `${mid.m}: a few notes changed`; }
+  if (k === 'pickup') { ms[0].off = ms[0].off ? 0 : -2; return ms[0].off ? 'starts with a pickup' : 'pickup removed'; }
+  last.end = last.end === 'home' ? 'question' : 'home'; return last.end === 'home' ? 'ends at home ⌂' : 'ends open ?';
+}
+function renderForm() {
+  UI.lvl = UI.lvl || 'song';
+  if (UI.lvl !== 'song' && !secById(UI.fsec)) UI.lvl = 'song';
+  const sec = secById(UI.fsec), letters = formLetters();
+  const groups = sec ? groupsOf(sec) : [];
+  if (UI.lvl === 'phr' && !groups[UI.fphr]) UI.lvl = 'sec';
+  // breadcrumbs
+  const cr = $('f-crumbs'); cr.innerHTML = '';
+  cr.appendChild(btn('🎵 Song', UI.lvl === 'song' ? 'on' : '', () => zoomTo('song')));
+  if (UI.lvl !== 'song') { cr.insertAdjacentHTML('beforeend', '<span>›</span>'); cr.appendChild(btn(`${letters[sec.id]} · ${esc(sec.name)}`, UI.lvl === 'sec' ? 'on' : '', () => zoomTo('sec'))); }
+  if (UI.lvl === 'phr') { cr.insertAdjacentHTML('beforeend', '<span>›</span>'); cr.appendChild(btn(`Phrase ${UI.fphr + 1}`, 'on', () => {})); }
+  $('f-out').disabled = UI.lvl === 'song';
+  const bd = $('board'), tools = $('f-tools'); bd.innerHTML = ''; tools.innerHTML = '';
+  const card = (tag, i, col, html, buttons, cls = '') => {
+    const el = document.createElement('div'); el.className = 'fcard ' + cls; el.dataset.i = i; el.dataset.tag = tag; if (col) el.style.setProperty('--c', col);
+    el.innerHTML = '<div class="prog"></div>' + html;
+    if (buttons.length) { const cb = document.createElement('div'); cb.className = 'cb'; buttons.forEach(b => cb.appendChild(b)); el.appendChild(cb); }
+    bd.appendChild(el); return el;
+  };
+  const small = (t, label, fn) => btn(t, '', fn, { 'aria-label': label });
+  if (UI.lvl === 'song') {
+    bd.style.setProperty('--cols', 2);
+    $('f-hint').textContent = 'Each card is one section in the song order. Tap to zoom in · hold & drag to reorder · ⧉′ makes a variation.';
+    S.song.forEach((id, i) => {
+      const x = secById(id), T = timeline(x), pl = songPlan([x]);
+      card('s' + i, i, '#c39bff', `<div class="big">${letters[id]}<small>${esc(x.name)}</small></div><div class="sub">${T.bars} bars · ${phrasesOf(x).length} phrase${phrasesOf(x).length > 1 ? 's' : ''}</div>` + withState(S, () => lineSVG(pl.line, pl.total)),
+        [small('▶', 'Listen to ' + x.name, () => listenTo('s' + i, x.blocks)),
+         small('⧉′', 'Variation of ' + x.name, () => variantOf(i)),
+         small('🗑', 'Remove from the song', () => commit(() => { S.song.splice(i, 1); }))]);
+    });
+    if (!S.song.length) bd.innerHTML = '<p class="hint">The song is empty – add sections below.</p>';
+    const pal = document.createElement('div'); pal.className = 'fpal';
+    S.sections.forEach(x => pal.appendChild(btn(`＋ ${letters[x.id]} ${esc(x.name)}`, '', () => commit(() => { S.song.push(x.id); }))));
+    pal.appendChild(btn('＋ New letter ✨', '', () => {
+      const c = genCands('period', 'new', 1 + Math.floor(Math.random() * 9999))[0];
+      useCand(c, 'new', true); toast(`New section “${curSec().name}” (${c.title}) at the end`); render();
+    }));
+    tools.appendChild(pal);
+  } else if (UI.lvl === 'sec') {
+    bd.style.setProperty('--cols', 2);
+    $('f-hint').textContent = `Phrases of ${letters[sec.id]} · ${sec.name}. Each row = a period (question + answer). Tap to zoom in · hold & drag to reorder.`;
+    groups.forEach((g, i) => {
+      const pl = tmpPlan(g), bars = pl.total / STEPS;
+      card('p' + i, i, colorOf((g.find(b => b.m) || {}).m), `<div class="big">${i + 1}<small>${bars} bar${bars > 1 ? 's' : ''} · ${['question', 'answer'][i % 2]}</small></div><div class="mot">${motText(g)}</div><div class="sub">${endOf(g)}</div>` + lineSVG(pl.line, pl.total),
+        [small('▶', `Listen to phrase ${i + 1}`, () => listenTo('p' + i, g)),
+         small('🎲', `Vary phrase ${i + 1}`, () => { let d; commit(() => { d = varyBlocks(groupsOf(curFormSec())[i]); }); toast(`Phrase ${i + 1}: ${d} · ↶ undo`); listenTo('p' + i, groupsOf(curFormSec())[i], true); }),
+         small('⧉', `Copy phrase ${i + 1}`, () => commit(() => { const s2 = curFormSec(), gs = groupsOf(s2); gs.splice(i + 1, 0, clone(gs[i])); setPhrases(s2, gs); })),
+         small('🗑', `Delete phrase ${i + 1}`, () => { const s2 = curFormSec(), gs = groupsOf(s2); if (gs.length < 2) return toast('A section needs one phrase'); commit(() => { gs.splice(i, 1); setPhrases(curFormSec(), gs); }); })]);
+    });
+    const pal = document.createElement('div'); pal.className = 'fpal';
+    pal.appendChild(btn('＋ Phrase', '', () => commit(() => { const s2 = curFormSec(), gs = groupsOf(s2); gs.push(clone(gs[gs.length - 1])); setPhrases(s2, gs); })));
+    pal.appendChild(btn('＋ Answer phrase', '', () => commit(() => {
+      const s2 = curFormSec(), gs = groupsOf(s2), a = clone(gs[gs.length - 1]); const l = [...a].reverse().find(b => b.m); if (l) l.end = 'home'; gs.push(a); setPhrases(s2, gs);
+    })));
+    pal.appendChild(btn('🧱 Open in Arrange', '', () => { selectSection(sec.id); go('arrange'); }));
+    tools.appendChild(pal);
+  } else {
+    const g = groups[UI.fphr], gi = phrasesOf(sec)[UI.fphr];
+    bd.style.setProperty('--cols', 3);
+    $('f-hint').textContent = `Motifs and pauses of phrase ${UI.fphr + 1}. Tap to select · hold & drag to reorder · add cards below.`;
+    if (UI.fclip >= g.length) UI.fclip = g.length - 1;
+    g.forEach((b, i) => {
+      const rest = !b.m && !b.notes, ns = clipNotes(b);
+      const line = ns.map(n => ({ ...n, mid: b.m }));
+      card('c' + i, i, colorOf(b.m), `<div class="big">${rest ? '⏸' : b.m || '✏️'}<small>${varLabel(b)}</small></div><div class="sub">${LENS.find(l => l[0] === clipLen(b)) ? LENS.find(l => l[0] === clipLen(b))[1] : clipLen(b) + '/16'}${b.off ? ' · ' + fmtOff(b.off) : ''}</div>` + lineSVG(line, clipLen(b)),
+        [], (rest ? 'rest ' : '') + (i === UI.fclip ? 'sel' : ''));
+    });
+    const pal = document.createElement('div'); pal.className = 'fpal';
+    const addClip = nb => commit(() => { const s2 = curFormSec(), gs = groupsOf(s2), at = UI.fclip >= 0 ? UI.fclip + 1 : gs[UI.fphr].length; gs[UI.fphr].splice(at, 0, nb); setPhrases(s2, gs); UI.fclip = at; });
+    S.motifs.forEach(m => pal.appendChild(btn(`＋ ${m.id}`, '', () => addClip(F(m.id)))));
+    pal.appendChild(btn('＋ ⏸ pause', '', () => addClip(REST(4))));
+    tools.appendChild(pal);
+    // inspector for the selected card
+    const b = g[UI.fclip];
+    if (b) {
+      const pnl = document.createElement('div'); pnl.className = 'panel';
+      const gIdx = gi[UI.fclip];
+      const set = fn => commit(() => fn(curFormSec().blocks[gIdx]));
+      pnl.innerHTML = `<h3><span class="dot" style="background:${colorOf(b.m)}"></span>Card ${UI.fclip + 1} · ${b.m ? 'motif ' + b.m : b.notes ? 'own notes' : 'pause'}</h3>`;
+      const row = (items) => { const c = document.createElement('div'); c.className = 'chips'; c.style.marginBottom = '8px'; items.forEach(x => c.appendChild(x)); pnl.appendChild(c); };
+      row([...S.motifs.map(m => btn(m.id, 'chip' + (b.m === m.id && !b.notes ? ' on' : ''), () => set(x => { x.m = m.id; delete x.notes; }))), btn('⏸', 'chip' + (!b.m && !b.notes ? ' on' : ''), () => set(x => { x.m = null; delete x.notes; }))]);
+      row(LENS.map(([v, t]) => btn(t, 'chip' + (clipLen(b) === v ? ' on' : ''), () => set(x => { x.len = v; }))));
+      if (b.m && !b.notes) {
+        row([btn('↓ step', 'chip', () => set(x => { x.shift = (x.shift || 0) - 1; })), btn('↑ step', 'chip', () => set(x => { x.shift = (x.shift || 0) + 1; })),
+          btn('⇅', 'chip' + (b.inv ? ' on' : ''), () => set(x => { x.inv = !x.inv; }), { 'aria-label': 'Upside down' }), btn('⟲', 'chip' + (b.rev ? ' on' : ''), () => set(x => { x.rev = !x.rev; }), { 'aria-label': 'Backwards' }),
+          btn('½', 'chip' + (b.part === 'first' ? ' on' : ''), () => set(x => { x.part = x.part === 'first' ? 'all' : 'first'; }), { 'aria-label': 'First half' }),
+          btn('?', 'chip' + (b.end === 'question' ? ' on' : ''), () => set(x => { x.end = x.end === 'question' ? 'free' : 'question'; }), { 'aria-label': 'Open ending' }),
+          btn('⌂', 'chip' + (b.end === 'home' ? ' on' : ''), () => set(x => { x.end = x.end === 'home' ? 'free' : 'home'; }), { 'aria-label': 'Home ending' })]);
+      }
+      const r2 = document.createElement('div'); r2.className = 'row';
+      r2.appendChild(small('▶', 'Listen to this card', () => listenTo('c' + UI.fclip, [b])));
+      r2.appendChild(small('⧉', 'Copy card', () => commit(() => { const s2 = curFormSec(), gs = groupsOf(s2); gs[UI.fphr].splice(UI.fclip + 1, 0, clone(b)); setPhrases(s2, gs); UI.fclip++; })));
+      r2.appendChild(small('✂', 'Start a new phrase here', () => {
+        if (UI.fclip === 0) return toast('This card already starts the phrase');
+        commit(() => { const s2 = curFormSec(), gs = groupsOf(s2), gg = gs[UI.fphr]; gs.splice(UI.fphr + 1, 0, gg.splice(UI.fclip)); setPhrases(s2, gs); }); toast('Split into two phrases');
+      }));
+      r2.appendChild(small('🔗', 'Join with the next phrase', () => {
+        const s2 = curFormSec(), gs = groupsOf(s2); if (!gs[UI.fphr + 1]) return toast('No phrase after this one');
+        commit(() => { const gs2 = groupsOf(curFormSec()); gs2[UI.fphr].push(...gs2.splice(UI.fphr + 1, 1)[0]); setPhrases(curFormSec(), gs2); });
+      }));
+      r2.appendChild(small('🗑', 'Delete card', () => {
+        const s2 = curFormSec(), gs = groupsOf(s2); if (s2.blocks.length < 2) return toast('The section needs one card');
+        commit(() => { const gs2 = groupsOf(curFormSec()); gs2[UI.fphr].splice(UI.fclip, 1); setPhrases(curFormSec(), gs2.filter(x => x.length)); UI.fclip = Math.max(0, UI.fclip - 1); });
+      }));
+      pnl.appendChild(r2); tools.appendChild(pnl);
+    }
+  }
+  markNow();
+}
+const curFormSec = () => secById(UI.fsec);
+function zoomTo(lvl, arg) {
+  const order = ['song', 'sec', 'phr'], dir = order.indexOf(lvl) - order.indexOf(UI.lvl || 'song');
+  if (P && P.mode === 'preview') stop();
+  if (lvl === 'sec' && arg != null) { UI.fsec = arg; if (S.sec !== arg) selectSection(arg); }
+  if (lvl === 'phr' && arg != null) { UI.fphr = arg; UI.fclip = 0; }
+  UI.lvl = lvl; render(); $('content').scrollTop = 0;
+  const bd = $('board'); bd.classList.remove('zin', 'zout'); void bd.offsetWidth; if (dir) bd.classList.add(dir > 0 ? 'zin' : 'zout');
+}
+function zoomIn(i) {
+  if (UI.lvl === 'song') { const id = S.song[i]; if (id) zoomTo('sec', id); }
+  else if (UI.lvl === 'sec') zoomTo('phr', i);
+}
+function zoomOut() { if (UI.lvl === 'phr') zoomTo('sec'); else if (UI.lvl === 'sec') zoomTo('song'); }
+// a variation of a section: a new section A′ in place of this entry (the original stays available)
+function variantOf(i) {
+  const id = S.song[i], x = secById(id); let d;
+  commit(() => {
+    const nx = { id: newSecId(), name: x.name + '′', blocks: clone(x.blocks), barChord: clone(x.barChord || {}), phx: x.phx, of: id };
+    const gs = groupsOf(nx), gi = Math.random() < 0.6 ? gs.length - 1 : Math.floor(Math.random() * gs.length);
+    d = varyBlocks(gs[gi]); if (nx.phx) setPhrases(nx, gs); else nx.blocks = gs.flat();
+    S.sections.push(nx); S.song[i] = nx.id;
+  });
+  toast(`${x.name}′: ${d} · ▶ to compare, ↶ undo`);
+  listenTo('s' + i, secById(S.song[i]).blocks, true);
+}
+$('f-out').onclick = zoomOut;
+$('f-in').onclick = () => zoomIn(UI.lvl === 'phr' ? -1 : UI.lvl === 'sec' ? (UI.fphr || 0) : Math.max(0, S.song.indexOf(UI.fsec)));
+$('f-listen').onclick = () => {
+  if (P && P.tag === 'level') return stop();
+  if (UI.lvl === 'song') { start('full'); P.tag = 'level'; }
+  else if (UI.lvl === 'sec') listenTo('level', curFormSec().blocks);
+  else listenTo('level', groupsOf(curFormSec())[UI.fphr]);
+  markNow();
+};
+// hold-to-drag cards, tap to open / select, pinch to zoom
+(() => {
+  const bd = $('board'), vf = $('v-form'); let g = null; const pts = new Map(); let pinch = null;
+  const cards = () => [...bd.querySelectorAll('.fcard:not(.lifted), .fslot')];
+  vf.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {                     // pinch starts: forget the drag
+      if (g) { clearTimeout(g.timer); if (g.lifted) drop(true); g = null; }
+      const [a, b] = [...pts.values()]; pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, done: false };
+      return;
+    }
+    const el = e.target.closest('.fcard'); if (!el || e.target.closest('button')) return;
+    g = { id: e.pointerId, el, i: +el.dataset.i, x: e.clientX, y: e.clientY, lifted: false };
+    g.timer = setTimeout(() => lift(), 260);
+  });
+  function lift() {
+    if (!g) return;
+    const r = g.el.getBoundingClientRect(); g.lifted = true; g.dx = g.x - r.left; g.dy = g.y - r.top;
+    const slot = document.createElement('div'); slot.className = 'fslot'; slot.style.height = r.height + 'px'; g.slot = slot;
+    g.el.parentNode.insertBefore(slot, g.el);
+    Object.assign(g.el.style, { width: r.width + 'px', height: r.height + 'px', left: r.left + 'px', top: r.top + 'px' }); g.el.classList.add('lifted');
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+  vf.addEventListener('pointermove', e => {
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2 && !pinch.done) {
+      const [a, b] = [...pts.values()], k = Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0;
+      if (k > 1.3) { pinch.done = true; const el = document.elementFromPoint(pinch.mx, pinch.my), c = el && el.closest('.fcard'); if (UI.lvl !== 'phr') zoomIn(c ? +c.dataset.i : 0); }
+      else if (k < 0.77) { pinch.done = true; zoomOut(); }
+      return;
+    }
+    if (!g || e.pointerId !== g.id) return;
+    if (!g.lifted) { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) { clearTimeout(g.timer); g = null; } return; }   // a scroll
+    g.el.style.left = e.clientX - g.dx + 'px'; g.el.style.top = e.clientY - g.dy + 'px';
+    const under = document.elementFromPoint(e.clientX, e.clientY), c = under && under.closest('#board .fcard:not(.lifted)');
+    if (c) { const list = cards(), ci = list.indexOf(c), si = list.indexOf(g.slot); bd.insertBefore(g.slot, ci > si ? c.nextSibling : c); }
+    const ct = $('content'), cr = ct.getBoundingClientRect();         // scroll near the edges
+    if (e.clientY < cr.top + 50 && e.clientY < g.y - 30) ct.scrollTop -= 12; else if (e.clientY > cr.bottom - 50 && e.clientY > g.y + 30) ct.scrollTop += 12;
+  });
+  vf.addEventListener('touchmove', e => { if ((g && g.lifted) || e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  function drop(cancel) {
+    const to = cards().indexOf(g.slot), from = g.i;
+    g.el.classList.remove('lifted'); g.el.removeAttribute('style'); g.slot.remove();
+    if (!cancel && to >= 0 && to !== from) moveCard(from, to); else render();
+  }
+  const end = e => {
+    pts.delete(e.pointerId); if (pts.size < 2 && pinch) { if (!pts.size) pinch = null; }
+    if (!g || e.pointerId !== g.id) return;
+    clearTimeout(g.timer);
+    if (g.lifted) drop(e.type === 'pointercancel');
+    else if (e.type === 'pointerup' && !pinch) {
+      const i = g.i; swallowClick(e.clientX, e.clientY);
+      if (UI.lvl === 'phr') { UI.fclip = i; render(); const b = groupsOf(curFormSec())[UI.fphr][i]; if (b) { const ns = clipNotes(b); if (ns[0]) tapNote(degMidi(ns[0].d, ns[0].a || 0)); } }
+      else zoomIn(i);
+    }
+    g = null;
+  };
+  vf.addEventListener('pointerup', end); vf.addEventListener('pointercancel', end);
+})();
+// the click that follows a tap must not hit what appears under the finger after zooming
+let swallow = null;
+function swallowClick(x, y) { swallow = { x, y, until: performance.now() + 450 }; }
+document.addEventListener('click', e => {
+  if (swallow && performance.now() < swallow.until && Math.hypot(e.clientX - swallow.x, e.clientY - swallow.y) < 25) { e.stopPropagation(); e.preventDefault(); }
+  swallow = null;
+}, true);
+function moveCard(from, to) {
+  commit(() => {
+    if (UI.lvl === 'song') { const [x] = S.song.splice(from, 1); S.song.splice(to, 0, x); }
+    else if (UI.lvl === 'sec') { const s2 = curFormSec(), gs = groupsOf(s2), [x] = gs.splice(from, 1); gs.splice(to, 0, x); setPhrases(s2, gs); UI.fphr = to; }
+    else { const s2 = curFormSec(), gs = groupsOf(s2), gg = gs[UI.fphr], [x] = gg.splice(from, 1); gg.splice(to, 0, x); setPhrases(s2, gs); UI.fclip = to; }
+  });
+}
+
+// =====================================================================
 // ✨ Try structures: generate phrases / periods / songs and listen to them
 // =====================================================================
 const LETTERS_M = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -1544,8 +1858,10 @@ function parseTpl(str, roles, extra = 0) {
   const blocks = [], phrases = [[]];
   for (const tok of str.trim().split(/\s+/)) {
     if (tok === '|') { phrases.push([]); continue; }
-    if (tok[0] === '_') { const b = REST(+tok.slice(1)); blocks.push(b); phrases[phrases.length - 1].push(b); continue; }
+    const first = !phrases[phrases.length - 1].length;
+    if (tok[0] === '_') { const b = REST(+tok.slice(1)); if (first) b.ph = true; blocks.push(b); phrases[phrases.length - 1].push(b); continue; }
     const b = F(roles[tok[0]], { shift: extra }), mods = tok.slice(1);
+    if (first) b.ph = true;
     for (const m of mods.matchAll(/([+-]\d+)|(\?)|(!)|(i)|(r)|(h)|(H)|:(\d+)|@(-?\d+)/g)) {
       if (m[1]) b.shift += +m[1]; else if (m[2]) b.end = 'question'; else if (m[3]) b.end = 'home'; else if (m[4]) b.inv = true; else if (m[5]) b.rev = true;
       else if (m[6]) { b.part = 'first'; b.len = 8; } else if (m[7]) { b.part = 'second'; b.len = 8; } else if (m[8]) b.len = +m[8]; else if (m[9]) b.off = +m[9];
@@ -1613,7 +1929,7 @@ function genCands(level, src, seed) {
       st.sections = [];
       [...new Set(ord)].forEach(c => {
         const [tn, tpl] = plan[c][0], p = parseTpl(tpl, plan[c][1], plan[c][2]); applyFeel(p.phrases, feel);
-        const id = 'g' + c; st.sections.push({ id, name: SEC_OF[c], blocks: p.blocks, barChord: {} }); secs[c] = id;
+        const id = 'g' + c; st.sections.push({ id, name: SEC_OF[c], blocks: p.blocks, barChord: {}, phx: true }); secs[c] = id;
         lines.push(`<b>${SEC_OF[c]}</b> <small>${tn}</small>: ${fmt(p.blocks, p.phrases)}`);
       });
       st.song = ord.map(c => secs[c]); st.sec = st.song[0];
@@ -1622,7 +1938,7 @@ function genCands(level, src, seed) {
     } else {
       const [name, tpl, desc] = list[order[k % list.length]];
       const p = parseTpl(tpl, mat.ids); applyFeel(p.phrases, feel);
-      st.sections = [{ id: 'cand', name: curSec().name, blocks: p.blocks, barChord: {} }]; st.song = ['cand']; st.sec = 'cand';
+      st.sections = [{ id: 'cand', name: curSec().name, blocks: p.blocks, barChord: {}, phx: true }]; st.song = ['cand']; st.sec = 'cand';
       title = name; text = fmt(p.blocks, p.phrases); about = desc;
     }
     bind(st);
@@ -1677,7 +1993,7 @@ function listenCand(i) {
   start('preview', 0, UI.cands[i]);
 }
 // bring a generated idea into the song (motifs that clash get new letters)
-function useCand(c, how) {
+function useCand(c, how, stay) {
   const st = c.state;
   if (P && P.mode === 'preview') stop();
   commit(() => {
@@ -1691,15 +2007,16 @@ function useCand(c, how) {
     const fix = blocks => clone(blocks).map(b => ({ ...b, m: b.m ? map[b.m] : b.m }));
     if (how === 'song') {
       const idMap = {};
-      S.sections = st.sections.map(x => { const id = newSecId(); idMap[x.id] = id; return { id, name: x.name, blocks: fix(x.blocks), barChord: {} }; });
+      S.sections = st.sections.map(x => { const id = newSecId(); idMap[x.id] = id; return { id, name: x.name, blocks: fix(x.blocks), barChord: {}, phx: !!x.phx }; });
       S.song = st.song.map(id => idMap[id]); S.sec = S.song[0];
-    } else if (how === 'here') { S.blocks = fix(st.sections[0].blocks); S.barChord = {}; }
+    } else if (how === 'here') { S.blocks = fix(st.sections[0].blocks); S.barChord = {}; curSec().phx = !!st.sections[0].phx; }
     else {
       const used = S.sections.map(x => x.name), name = SEC_NAMES.find(n => !used.includes(n)) || 'Part ' + (S.sections.length + 1);
-      const id = newSecId(); S.sections.push({ id, name, blocks: fix(st.sections[0].blocks), barChord: {} }); S.song.push(id); S.sec = id;
+      const id = newSecId(); S.sections.push({ id, name, blocks: fix(st.sections[0].blocks), barChord: {}, phx: !!st.sections[0].phx }); S.song.push(id); S.sec = id;
     }
     UI.block = 0; UI.cands = null;
   });
+  if (stay) return;
   toast(how === 'song' ? `“${c.title}” is now your song · ↶ to undo` : how === 'here' ? `“${c.title}” is now ${curSec().name} · ↶ to undo` : `“${c.title}” added as ${curSec().name}`);
   go(how === 'song' ? 'song' : 'arrange');
 }
@@ -1848,6 +2165,12 @@ function markNow() {
   document.querySelectorAll('#order .ord').forEach((t, i) => t.classList.toggle('now', i === nowOrd));
   document.querySelectorAll('#secs .seccard').forEach(t => t.classList.toggle('now', !!P && P.plan.marks && P.plan.marks.some(m => m.id === t.dataset.id && (P.mode === 'song' || m.k === nowOrd))));
   document.querySelectorAll('#lane .clip').forEach(t => t.classList.toggle('now', +t.dataset.i === nowClip));
+  if (UI.view === 'form') document.querySelectorAll('#board .fcard').forEach(el => {
+    const on = !!P && P.tag != null && el.dataset.tag === P.tag;
+    el.classList.toggle('playing', on);
+    const pr = el.querySelector('.prog'); if (pr) pr.style.width = on && nowStep >= 0 ? (100 * (nowStep + 1) / P.plan.len).toFixed(1) + '%' : '0';
+  });
+  if (UI.view === 'form') { const L = $('f-listen'); if (L) L.textContent = P && P.tag === 'level' ? '■ Stop' : '▶ ' + ({ song: 'Song', sec: 'Section', phr: 'Phrase' })[UI.lvl || 'song']; }
   if (UI.view === 'explore') document.querySelectorAll('#cands .cand').forEach(el => {
     const on = !!P && P.mode === 'preview' && +el.dataset.i === P.candIdx;
     el.classList.toggle('playing', on);
@@ -1881,7 +2204,7 @@ $('all').onclick = () => {
 };
 $('loop').onclick = () => { S.loop = !S.loop; save(); updatePlayBtn(); toast(S.loop ? '🔁 Loop on' : 'Loop off'); };
 $('undo').onclick = undo; $('redo').onclick = redo;
-function go(v) { if (v === 'explore' && UI.view !== 'explore') UI.back = UI.view; if (UI.view === 'explore' && v !== 'explore' && P && P.mode === 'preview') stop(); UI.view = v; if (v === 'notes') UI.selNote = -1; render(); if (v === 'notes') centerRoll(); $('content').scrollTop = 0; }
+function go(v) { if (v === 'explore' && UI.view !== 'explore') UI.back = UI.view; if (v !== UI.view && P && P.mode === 'preview') stop(); UI.view = v; if (v === 'notes') UI.selNote = -1; render(); if (v === 'notes') centerRoll(); $('content').scrollTop = 0; }
 document.querySelectorAll('.tab').forEach(t => (t.onclick = () => go(t.dataset.v)));
 // the roll fills exactly the space left in the Notes step, so only the
 // roll scrolls (never the page around it)
@@ -1911,7 +2234,7 @@ function render() {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + UI.view));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === UI.view));
   renderStrip();
-  ({ rhythm: renderRhythm, melody: renderMelody, arrange: renderArrange, song: renderSong, sound: renderSound, notes: renderNotes, explore: renderExplore })[UI.view]();
+  ({ rhythm: renderRhythm, melody: renderMelody, arrange: renderArrange, form: renderForm, song: renderSong, sound: renderSound, notes: renderNotes, explore: renderExplore })[UI.view]();
   fitRoll();
   $('undo').disabled = !past.length; $('redo').disabled = !future.length;
   updatePlayBtn();
