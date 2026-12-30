@@ -54,6 +54,23 @@
     .ord i { font-style: normal; font-size: .65rem; color: var(--muted); margin-right: 6px; }
     .ord.sel { border-color: #fff; border-width: 2px; }
     .ord.now { box-shadow: 0 0 0 3px var(--good); }
+    .chips.scrollx { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -2px; padding: 2px; }
+    .chips.scrollx::-webkit-scrollbar { display: none; }
+    .chips.scrollx .chip { flex: none; }
+    button.try { width: 100%; height: auto; min-height: 60px; padding: 8px 14px; border: 0; color: #1b1300; font-weight: 800; font-size: 1.05rem; text-align: left;
+      background: linear-gradient(90deg, #ffcf6b, #ff9ec7); box-shadow: 0 4px 0 #a8566f; margin-bottom: 4px; }
+    button.try small { display: block; font-weight: 600; font-size: .8rem; opacity: .8; }
+    .cand { position: relative; background: var(--panel); border: 2px solid var(--line); border-radius: 18px; padding: 10px 10px 10px 12px; margin-bottom: 10px; overflow: hidden; }
+    .cand.sel { border-color: #fff; }
+    .cand.playing { border-color: var(--good); }
+    .cand .prog { position: absolute; left: 0; top: 0; height: 4px; background: var(--good); width: 0; transition: width .1s linear; }
+    .cand h3 { margin: 0; font-size: 1.05rem; display: flex; gap: 8px; align-items: baseline; }
+    .cand h3 small { color: var(--muted); font-weight: 600; font-size: .8rem; }
+    .cand .form { font-weight: 800; letter-spacing: .02em; margin: 4px 0 2px; font-size: .95rem; line-height: 1.5; word-spacing: 2px; }
+    .cand .form .ph { color: var(--faint); margin: 0 4px; }
+    .cand .tags { color: var(--muted); font-size: .8rem; margin-bottom: 6px; }
+    .cand svg { display: block; width: 100%; height: 54px; background: #0d0f13; border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
+    .cand .row button.listen { flex: 1.3; font-weight: 800; background: #24402e; border-color: #3a7a4f; }
     button.big { width: 100%; margin-top: 12px; height: 56px; font-weight: 800; font-size: 1.05rem; border: 0; color: #fff; background: linear-gradient(#a98bff, #7b5cf0); box-shadow: 0 4px 0 #4f37a8; }
     .libitem { display: grid; grid-template-columns: 1fr auto 52px; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 6px 6px 12px; margin-bottom: 8px; }
     .libitem.cur { border-color: #c39bff; }
@@ -223,6 +240,7 @@
 
     <!-- 3 Arrange -->
     <section class="view" id="v-arrange">
+      <button class="try" data-go="explore">✨ Try structures<small>hear different phrases, periods and forms</small></button>
       <h2>Section</h2>
       <div class="chips" id="a-secs"></div>
       <h2 id="form-h">Form</h2>
@@ -233,9 +251,20 @@
       <div class="panel" id="bpanel"></div>
     </section>
 
+    <!-- Explore: generated structures to listen to -->
+    <section class="view" id="v-explore">
+      <div class="row"><button id="ex-back" style="flex:none">‹ Back</button><b style="font-size:1.1rem;margin-left:4px">✨ Try structures</b></div>
+      <div class="chips scrollx" id="ex-level" style="margin-top:10px"></div>
+      <div class="chips scrollx" id="ex-src" style="margin-top:8px"></div>
+      <p class="hint" id="ex-hint" style="margin-top:8px"></p>
+      <div id="cands"></div>
+      <button id="ex-more" class="big">🎲 Make different ones</button>
+    </section>
+
     <!-- Song: sections, order, saving -->
     <section class="view" id="v-song">
       <div class="row"><input id="song-name" aria-label="Song name" maxlength="60"></div>
+      <button class="try" data-go="explore" style="margin-top:10px">✨ Try structures<small>generate whole songs, periods, phrases</small></button>
       <h2>Sections · tap one to edit it</h2>
       <div id="secs"></div>
       <h2>New section</h2>
@@ -538,7 +567,7 @@ function melodyLine(T = timeline()) {
   T.clips.forEach(c => c.notes.forEach((n, k) => {
     const t = c.start + n.s;
     line = carve(line, t, t + n.l);
-    line.push({ s: t, l: n.l, d: n.d, a: n.a || 0, m: degMidi(n.d, n.a || 0), clip: c.i, k });
+    line.push({ s: t, l: n.l, d: n.d, a: n.a || 0, m: degMidi(n.d, n.a || 0), clip: c.i, k, mid: c.b.m });
   }));
   return sortN(line);
 }
@@ -746,15 +775,18 @@ function buildPlan() {
     ev.push({ t: 0, v: 'c' }, { t: 4, v: 'c' }, { t: 8, v: 'c' }, { t: 12, v: 'c' });
     const c = chord(0); BASS.root.f(c).forEach(n => ev.push({ t: n.s, l: n.l, m: n.m, v: 'bass' }));
     P.plan = { ev, len: STEPS };
+  } else if (P.mode === 'preview') {
+    for (const k of ['key', 'scale', 'tempo', 'prog', 'bass', 'pad', 'drums']) P.cand[k] = S[k];   // Sound changes apply live
+    P.plan = withState(P.cand, () => songEvents(songPlan(orderSecs())));
   } else P.plan = songEvents(scopePlan(P.mode === 'full'));
   P.byStep = new Map();
   P.plan.ev.forEach(e => { if (!P.byStep.has(e.t)) P.byStep.set(e.t, []); P.byStep.get(e.t).push(e); });
   P.dirty = false;
 }
-function start(mode = 'song', fromStep = 0) {
+function start(mode = 'song', fromStep = 0, cand) {
   stop(true);
   const c = audio();
-  P = { mode, k: 0, offset: fromStep, t0: c.currentTime + 0.08, dirty: true };
+  P = { mode, k: 0, offset: fromStep, t0: c.currentTime + 0.08, dirty: true, cand: cand && cand.state, candIdx: cand ? cand.idx : -1 };
   buildPlan();
   P.timer = setInterval(schedule, 25); schedule();
   silent.play().catch(() => {});
@@ -796,7 +828,7 @@ function follow() {
     const pos = (P.offset + k) % P.plan.len;
     if (pos !== nowStep) {
       nowStep = pos; nowBar = P.mode !== 'motif' ? Math.floor(pos / STEPS) : -1; nowClip = -1; nowOrd = -1;
-      if (P.plan.marks) P.plan.marks.forEach(m => {
+      if (P.plan.marks && P.mode !== 'preview') P.plan.marks.forEach(m => {
         if (pos >= m.body || m.k === 0) nowOrd = m.k;
         if (m.id === S.sec) m.T.clips.forEach(c => { const l = pos - m.from; if (l >= c.start && l < c.start + c.len) nowClip = c.i; });
       });
@@ -883,8 +915,8 @@ function addMotifMenu() {
   box.innerHTML = '';
   const base = motif(UI.motif);
   const mk = (label, fn) => box.appendChild(btn(label, 'chip', () => commit(() => {
-    const id = 'ABCDEF'.split('').find(x => !S.motifs.some(m => m.id === x));
-    if (!id) return toast('Up to 6 motifs');
+    const id = freeIds(1)[0];
+    if (!id) return toast('That is a lot of motifs already');
     S.motifs.push({ id, notes: fn() }); UI.motif = id; toast(`Motif ${id} added`);
   })));
   mk(`Answer to ${base.id}`, () => { const ns = sortN(base.notes.map(n => ({ ...n }))), d0 = ns[0] ? ns[0].d : 0; ns.forEach(n => (n.d = 2 * d0 - n.d + 2)); if (ns.length) ns[ns.length - 1].d = 0; return ns; });
@@ -1415,6 +1447,218 @@ $('ul-file').onchange = async e => {
 };
 
 // =====================================================================
+// ✨ Try structures: generate phrases / periods / songs and listen to them
+// =====================================================================
+const LETTERS_M = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+function freeIds(n, used = S.motifs.map(m => m.id)) { const u = new Set(used), out = []; for (const c of LETTERS_M) { if (out.length === n) break; if (!u.has(c)) { out.push(c); u.add(c); } } return out; }
+function withState(st, fn) { const old = S; S = st; try { return fn(); } finally { S = old; } }
+// Templates. Roles x y z w = motifs. After a role: +n/-n scale steps, ? open end (5th),
+// ! home end (tonic), i upside down, r backwards, h / H 1st / 2nd half (½ bar),
+// :n length in 16ths, @n start shift. _n = pause of n 16ths. | = phrase end.
+const TPL = {
+  phrase: [
+    ['Basic phrase', 'x x+1 y x!', 'motif, step up, contrast, home'],
+    ['Sequence', 'x x+1 x+2 y!', 'the motif climbs step by step'],
+    ['Question & answer', 'xh _8 xh+2 _8 y x!', 'short calls with breaths'],
+    ['Rise and mirror', 'x x+2 xi+2 x!', 'up, then upside down'],
+    ['Two ideas', 'x y x y!', 'alternating motifs'],
+    ['Long breath', 'x:24 y:8 x+1:24 y!:8', 'long notes, short answers'],
+  ],
+  period: [
+    ['Parallel period', 'x y x+1 y? | x y x+1 z!', 'both halves start the same, first ends open, second at home'],
+    ['Contrasting period', 'x x+1 y y? | z z-1 x x!', 'second half starts with new material'],
+    ['Sentence', 'x y x+1 y+1 | xh xh+1 xh+2 xh+1 z z!', 'idea, repeat, then it speeds up into short fragments'],
+    ['Mirror period', 'x y x y? | xi yi xi x!', 'the answer is the question upside down'],
+    ['Call & answer', 'xh _8 yh _8 x y? | xh _8 yh+1 _8 y x!', 'half-bar calls with rests'],
+    ['Breathing period', 'x:20 y:12 x+1:20 y?:12 | x:20 y:12 z!:32', 'phrases that pause for air'],
+    ['Climb & fall', 'x x+1 x+2 y? | x+3 x+2 x+1 x!', 'rises to a peak, comes back home'],
+    ['Echo period', 'x xr y yr? | x xr z x!', 'each motif answered backwards'],
+  ],
+  double: [
+    ['Double period', 'x y x+1 y? | x y z y? | x y x+1 y | z z-1 y x!', 'two periods, only the last one closes'],
+    ['A A B A', 'x y x+1 y? | x y x+1 x! | z z+1 z+2 y? | x y x+1 x!', 'the classic 32-bar song shape, in 16 bars'],
+    ['Long sentence', 'x y x y | x+1 y+1 x+1 y+1 | xh xh+1 xh+2 xh+3 xh+2 xh+1 xh xh+1 | z z-1 y x!', 'big idea, repeated higher, broken up, cadence'],
+    ['Question, question, answer', 'x y x y? | x+2 y+2 x+2 y+2? | z w z w | x y z x!', 'tension builds before the answer'],
+  ],
+};
+const SONG_FORMS = [
+  ['Verse – Chorus', ['V', 'C', 'V', 'C']],
+  ['A A B A', ['V', 'V', 'C', 'V']],
+  ['With a bridge', ['V', 'C', 'V', 'C', 'B', 'C']],
+  ['Intro – Verse – Chorus', ['I', 'V', 'C', 'V', 'C']],
+  ['Rondo', ['V', 'C', 'V', 'B', 'V']],
+];
+const SEC_OF = { V: 'Verse', C: 'Chorus', B: 'Bridge', I: 'Intro' };
+const LEVELS = [['phrase', 'Phrase · 4 bars'], ['period', 'Period · 8 bars'], ['double', 'Double · 16 bars'], ['song', 'Whole song']];
+const SRCS = [['mine', 'My motifs'], ['rhythm', 'New rhythms'], ['melody', 'New tunes'], ['new', 'All new']];
+function parseTpl(str, roles, extra = 0) {
+  const blocks = [], phrases = [[]];
+  for (const tok of str.trim().split(/\s+/)) {
+    if (tok === '|') { phrases.push([]); continue; }
+    if (tok[0] === '_') { const b = REST(+tok.slice(1)); blocks.push(b); phrases[phrases.length - 1].push(b); continue; }
+    const b = F(roles[tok[0]], { shift: extra }), mods = tok.slice(1);
+    for (const m of mods.matchAll(/([+-]\d+)|(\?)|(!)|(i)|(r)|(h)|(H)|:(\d+)|@(-?\d+)/g)) {
+      if (m[1]) b.shift += +m[1]; else if (m[2]) b.end = 'question'; else if (m[3]) b.end = 'home'; else if (m[4]) b.inv = true; else if (m[5]) b.rev = true;
+      else if (m[6]) { b.part = 'first'; b.len = 8; } else if (m[7]) { b.part = 'second'; b.len = 8; } else if (m[8]) b.len = +m[8]; else if (m[9]) b.off = +m[9];
+    }
+    blocks.push(b); phrases[phrases.length - 1].push(b);
+  }
+  return { blocks, phrases };
+}
+// a motif from a rhythm (16ths) and a contour name
+function makeMotif(r, slots, contour) {
+  const n = slots.length, N = sc().st.length;
+  let degs = CONTOURS[contour](n, r).map(x => x + [0, 2, 4][Math.floor(r() * 3)]);
+  while (Math.max(...degs) > 9) degs = degs.map(d => d - N);
+  while (Math.min(...degs) < -3) degs = degs.map(d => d + N);
+  return slots.map(([s, l], i) => ({ s, l, d: degs[i], a: 0 }));
+}
+const slotsOf = notes => sortN(notes.map(n => ({ ...n }))).map(n => [n.s, n.l]);
+function genMaterial(r, src, nRoles) {
+  // returns role → motif id, the motifs to add, and a short description
+  const ids = {}, add = [], names = 'xyzw'.split('').slice(0, nRoles), desc = [];
+  const A = S.motifs[0], baseNotes = A.notes.length ? A.notes : makeMotif(r, RHYTHMS[1][1], 'Arch');
+  const free = freeIds(nRoles);
+  const pickR = () => RHYTHMS[Math.floor(r() * RHYTHMS.length)];
+  const pickC = () => { const k = Object.keys(CONTOURS).filter(x => x !== 'Question' && x !== 'Answer'); return k[Math.floor(r() * k.length)]; };
+  names.forEach((role, i) => {
+    if (src === 'mine') {
+      const have = S.motifs[i];
+      if (have && have.notes.length) { ids[role] = have.id; return; }
+      const id = free.shift(), [rn, sl] = RHYTHMS[(i * 3 + 3) % RHYTHMS.length];
+      add.push({ id, notes: refit(baseNotes.map(n => ({ ...n, d: n.d + 2 * i })), sl) }); ids[role] = id; desc.push(`${id}: new, from A`);
+      return;
+    }
+    const id = free.shift(); let notes;
+    if (src === 'rhythm') { const [rn, sl] = pickR(); notes = refit(baseNotes.map(n => ({ ...n, d: n.d + (i ? 2 * i - 1 : 0) })), sl); desc.push(`${id}: ${rn} rhythm`); }
+    else if (src === 'melody') { const c = pickC(); notes = makeMotif(r, slotsOf(baseNotes), c); desc.push(`${id}: ${c}`); }
+    else { const [rn, sl] = pickR(), c = pickC(); notes = makeMotif(r, sl, c); desc.push(`${id}: ${rn} · ${c}`); }
+    add.push({ id, notes }); ids[role] = id;
+  });
+  return { ids, add, desc, src };
+}
+function applyFeel(phrases, feel) {
+  if (feel === 'pickup') phrases.forEach(p => { const b = p.find(x => x.m); if (b === p[0] && b && !b.off) b.off = -2; });
+  if (feel === 'late') phrases.forEach(p => { if (p[0] && p[0].m && !p[0].off) p[0].off = 2; });
+}
+const FEELS = [['straight', ''], ['straight', ''], ['pickup', 'pickups'], ['late', 'starts after the beat']];
+function genCands(level, src, seed) {
+  const r = rng(seed * 104729 + level.length * 31 + src.length), out = [];
+  const list = level === 'song' ? SONG_FORMS : TPL[level];
+  const order = list.map((_, i) => i).sort(() => r() - 0.5);
+  for (let k = 0; k < 6; k++) {
+    const st = clone(S), [feel, feelTxt] = FEELS[Math.floor(r() * FEELS.length)];
+    const mat = withState(bind(st), () => genMaterial(r, src, 4));
+    st.motifs.push(...mat.add);
+    let title, text, about;
+    const fmt = (blocks, phrases) => phrases.map(p => p.map(b => b.m ? `<span style="color:${withState(bind(st), () => colorOf(b.m))}">${b.m}${varLabel(b)}</span>` : '·').join(' ')).join('<span class="ph">|</span>');
+    if (level === 'song') {
+      const [name, ord] = list[order[k % list.length]];
+      const secs = {};
+      const pick = l => TPL[l][Math.floor(r() * TPL[l].length)];
+      const plan = { V: [pick('period'), { x: mat.ids.x, y: mat.ids.y, z: mat.ids.z, w: mat.ids.w }, 0],
+        C: [pick('period'), { x: mat.ids.z, y: mat.ids.w, z: mat.ids.x, w: mat.ids.y }, 2],
+        B: [pick('phrase'), { x: mat.ids.w, y: mat.ids.y, z: mat.ids.x, w: mat.ids.z }, -1],
+        I: [pick('phrase'), { x: mat.ids.x, y: mat.ids.z, z: mat.ids.y, w: mat.ids.w }, 0] };
+      const lines = [];
+      st.sections = [];
+      [...new Set(ord)].forEach(c => {
+        const [tn, tpl] = plan[c][0], p = parseTpl(tpl, plan[c][1], plan[c][2]); applyFeel(p.phrases, feel);
+        const id = 'g' + c; st.sections.push({ id, name: SEC_OF[c], blocks: p.blocks, barChord: {} }); secs[c] = id;
+        lines.push(`<b>${SEC_OF[c]}</b> <small>${tn}</small>: ${fmt(p.blocks, p.phrases)}`);
+      });
+      st.song = ord.map(c => secs[c]); st.sec = st.song[0];
+      title = name; text = `<div>${ord.map(c => SEC_OF[c]).join(' → ')}</div>` + lines.map(l => `<div style="font-weight:600;font-size:.82rem">${l}</div>`).join('');
+      about = '';
+    } else {
+      const [name, tpl, desc] = list[order[k % list.length]];
+      const p = parseTpl(tpl, mat.ids); applyFeel(p.phrases, feel);
+      st.sections = [{ id: 'cand', name: curSec().name, blocks: p.blocks, barChord: {} }]; st.song = ['cand']; st.sec = 'cand';
+      title = name; text = fmt(p.blocks, p.phrases); about = desc;
+    }
+    bind(st);
+    const bars = withState(st, () => songPlan(orderSecs()).total / STEPS);
+    const used = new Set(st.sections.flatMap(x => x.blocks.map(b => b.m)));
+    const d = mat.desc.filter(t => used.has(t.split(':')[0]));
+    const mtxt = mat.src === 'mine' ? 'your motifs' + (d.length ? ' + ' + d.join(', ') : '') : d.join(' · ');
+    out.push({ idx: k, title, text, about, tags: [mtxt, feelTxt].filter(Boolean).join(' · '), bars, state: st });
+  }
+  return out;
+}
+function candSVG(c) {
+  return withState(c.state, () => {
+    const p = songPlan(orderSecs()), W = 600, H = 54, total = p.total, x = t => (t / total) * W;
+    const ds = p.line.map(n => n.d), lo = Math.min(...ds, 0), hi = Math.max(...ds, 5), sp = Math.max(6, hi - lo);
+    let g = '';
+    for (let j = 0; j <= total / STEPS; j++) g += `<line x1="${x(j * STEPS)}" x2="${x(j * STEPS)}" y1="0" y2="${H}" stroke="#2a2f3a" stroke-width="1"/>`;
+    p.marks.forEach(m => { if (m.k) g += `<line x1="${x(m.body)}" x2="${x(m.body)}" y1="0" y2="${H}" stroke="#c39bff" stroke-width="2"/>`; });
+    p.line.forEach(n => { g += `<rect x="${x(n.s) + 0.5}" y="${H - 6 - ((n.d - lo) / sp) * (H - 14)}" width="${Math.max(2, x(n.l) - 1)}" height="4" rx="2" fill="${colorOf(n.mid)}"/>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
+  });
+}
+function exploreKey() { return `${UI.exLevel}|${UI.exSrc}|${UI.exSeed}`; }
+function renderExplore() {
+  UI.exLevel = UI.exLevel || 'period'; UI.exSrc = UI.exSrc || 'mine'; UI.exSeed = UI.exSeed || 1;
+  const lb = $('ex-level'); lb.innerHTML = '';
+  LEVELS.forEach(([k, t]) => lb.appendChild(btn(t, 'chip' + (UI.exLevel === k ? ' on' : ''), () => { UI.exLevel = k; UI.cands = null; if (P && P.mode === 'preview') stop(); render(); })));
+  const sb = $('ex-src'); sb.innerHTML = '';
+  SRCS.forEach(([k, t]) => sb.appendChild(btn(t, 'chip' + (UI.exSrc === k ? ' on' : ''), () => { UI.exSrc = k; UI.cands = null; if (P && P.mode === 'preview') stop(); render(); })));
+  $('ex-hint').textContent = UI.exLevel === 'song'
+    ? 'Whole songs made of sections. ▶ to listen; “Use” replaces your song (↶ undo).'
+    : `▶ to listen. Letters = motifs, | phrase end, ? open, ⌂ home.`;
+  if (!UI.cands || UI.candsKey !== exploreKey()) { UI.cands = genCands(UI.exLevel, UI.exSrc, UI.exSeed); UI.candsKey = exploreKey(); UI.candSel = 0; }
+  const box = $('cands'); box.innerHTML = '';
+  UI.cands.forEach((c, i) => {
+    const el = document.createElement('div'); el.className = 'cand' + (i === UI.candSel ? ' sel' : ''); el.dataset.i = i;
+    el.innerHTML = `<div class="prog"></div><h3>${i + 1}. ${esc(c.title)} <small>${c.bars} bars</small></h3>` +
+      (c.about ? `<div class="tags">${esc(c.about)}</div>` : '') + `<div class="form">${c.text}</div><div class="tags">${esc(c.tags)}</div>` + candSVG(c);
+    el.querySelector('svg').onclick = () => listenCand(i);
+    const row = document.createElement('div'); row.className = 'row';
+    row.appendChild(btn('▶ Listen', 'listen', () => listenCand(i)));
+    if (UI.exLevel === 'song') row.appendChild(btn('Use as my song', '', () => useCand(c, 'song')));
+    else { row.appendChild(btn(`Use for ${esc(curSec().name)}`, '', () => useCand(c, 'here'))); row.appendChild(btn('＋ Section', '', () => useCand(c, 'new'), { 'aria-label': 'Add as a new section' })); }
+    el.appendChild(row); box.appendChild(el);
+  });
+  markNow();
+}
+function listenCand(i) {
+  if (P && P.mode === 'preview' && P.candIdx === i) return stop();
+  UI.candSel = i;
+  document.querySelectorAll('#cands .cand').forEach(el => el.classList.toggle('sel', +el.dataset.i === i));
+  start('preview', 0, UI.cands[i]);
+}
+// bring a generated idea into the song (motifs that clash get new letters)
+function useCand(c, how) {
+  const st = c.state;
+  if (P && P.mode === 'preview') stop();
+  commit(() => {
+    const map = {};
+    const usedIds = new Set(st.sections.flatMap(x => x.blocks.map(b => b.m)).filter(Boolean));
+    st.motifs.filter(m => usedIds.has(m.id)).forEach(m => {
+      const mine = S.motifs.find(x => x.id === m.id);
+      if (mine && JSON.stringify(mine.notes) === JSON.stringify(m.notes)) { map[m.id] = m.id; return; }
+      const id = mine ? freeIds(1)[0] : m.id; S.motifs.push({ id, notes: clone(m.notes) }); map[m.id] = id;
+    });
+    const fix = blocks => clone(blocks).map(b => ({ ...b, m: b.m ? map[b.m] : b.m }));
+    if (how === 'song') {
+      const idMap = {};
+      S.sections = st.sections.map(x => { const id = newSecId(); idMap[x.id] = id; return { id, name: x.name, blocks: fix(x.blocks), barChord: {} }; });
+      S.song = st.song.map(id => idMap[id]); S.sec = S.song[0];
+    } else if (how === 'here') { S.blocks = fix(st.sections[0].blocks); S.barChord = {}; }
+    else {
+      const used = S.sections.map(x => x.name), name = SEC_NAMES.find(n => !used.includes(n)) || 'Part ' + (S.sections.length + 1);
+      const id = newSecId(); S.sections.push({ id, name, blocks: fix(st.sections[0].blocks), barChord: {} }); S.song.push(id); S.sec = id;
+    }
+    UI.block = 0; UI.cands = null;
+  });
+  toast(how === 'song' ? `“${c.title}” is now your song · ↶ to undo` : how === 'here' ? `“${c.title}” is now ${curSec().name} · ↶ to undo` : `“${c.title}” added as ${curSec().name}`);
+  go(how === 'song' ? 'song' : 'arrange');
+}
+$('ex-back').onclick = () => go(UI.back && UI.back !== 'explore' ? UI.back : 'arrange');
+$('ex-more').onclick = () => { if (P && P.mode === 'preview') stop(); UI.exSeed = (UI.exSeed || 1) + 1; render(); $('content').scrollTop = 0; };
+document.querySelectorAll('button.try').forEach(b => (b.onclick = () => go('explore')));
+
+// =====================================================================
 // 4. Sound
 // =====================================================================
 function renderSound() {
@@ -1555,6 +1799,12 @@ function markNow() {
   document.querySelectorAll('#order .ord').forEach((t, i) => t.classList.toggle('now', i === nowOrd));
   document.querySelectorAll('#secs .seccard').forEach(t => t.classList.toggle('now', !!P && P.plan.marks && P.plan.marks.some(m => m.id === t.dataset.id && (P.mode === 'song' || m.k === nowOrd))));
   document.querySelectorAll('#lane .clip').forEach(t => t.classList.toggle('now', +t.dataset.i === nowClip));
+  if (UI.view === 'explore') document.querySelectorAll('#cands .cand').forEach(el => {
+    const on = !!P && P.mode === 'preview' && +el.dataset.i === P.candIdx;
+    el.classList.toggle('playing', on);
+    el.querySelector('.prog').style.width = on && nowStep >= 0 ? (100 * (nowStep + 1) / P.plan.len).toFixed(1) + '%' : '0';
+    el.querySelector('.listen').textContent = on ? '■ Stop' : '▶ Listen';
+  });
   if (UI.view === 'rhythm') document.querySelectorAll('#pads .pad').forEach((p, i) => p.classList.toggle('now', P && P.mode === 'motif' && nowStep === i));
   if (UI.view === 'notes') document.querySelectorAll('#layer .nt').forEach(el => {
     const ns = sortN(editTarget().notes().map(n => ({ ...n }))), n = ns[+el.dataset.i];
@@ -1565,11 +1815,15 @@ function markNow() {
 function updatePlayBtn() {
   const b = $('play');
   b.classList.toggle('stop', !!P);
-  b.textContent = P ? '■ Stop' : UI.view === 'rhythm' ? `▶ Play motif ${UI.motif}` : S.all ? '▶ Play song' : `▶ Play ${curSec().name}`;
+  b.textContent = P ? '■ Stop' : UI.view === 'rhythm' ? `▶ Play motif ${UI.motif}` : UI.view === 'explore' ? `▶ Play idea ${(UI.candSel || 0) + 1}` : S.all ? '▶ Play song' : `▶ Play ${curSec().name}`;
   $('loop').classList.toggle('on', S.loop);
   const a = $('all'); a.innerHTML = S.all ? '📚<small>Song</small>' : '📄<small>Part</small>'; a.classList.toggle('on', S.all);
 }
-$('play').onclick = () => { if (P) stop(); else start(UI.view === 'rhythm' ? 'motif' : playMode()); };
+$('play').onclick = () => {
+  if (P) return stop();
+  if (UI.view === 'explore' && UI.cands) return listenCand(UI.candSel || 0);
+  start(UI.view === 'rhythm' ? 'motif' : playMode());
+};
 $('from').onclick = () => playClip(UI.block);
 $('all').onclick = () => {
   S.all = !S.all; save(); updatePlayBtn();
@@ -1578,7 +1832,7 @@ $('all').onclick = () => {
 };
 $('loop').onclick = () => { S.loop = !S.loop; save(); updatePlayBtn(); toast(S.loop ? '🔁 Loop on' : 'Loop off'); };
 $('undo').onclick = undo; $('redo').onclick = redo;
-function go(v) { UI.view = v; if (v === 'notes') UI.selNote = -1; render(); if (v === 'notes') centerRoll(); $('content').scrollTop = 0; }
+function go(v) { if (v === 'explore' && UI.view !== 'explore') UI.back = UI.view; if (UI.view === 'explore' && v !== 'explore' && P && P.mode === 'preview') stop(); UI.view = v; if (v === 'notes') UI.selNote = -1; render(); if (v === 'notes') centerRoll(); $('content').scrollTop = 0; }
 document.querySelectorAll('.tab').forEach(t => (t.onclick = () => go(t.dataset.v)));
 // the roll fills exactly the space left in the Notes step, so only the
 // roll scrolls (never the page around it)
@@ -1608,7 +1862,7 @@ function render() {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + UI.view));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === UI.view));
   renderStrip();
-  ({ rhythm: renderRhythm, melody: renderMelody, arrange: renderArrange, song: renderSong, sound: renderSound, notes: renderNotes })[UI.view]();
+  ({ rhythm: renderRhythm, melody: renderMelody, arrange: renderArrange, song: renderSong, sound: renderSound, notes: renderNotes, explore: renderExplore })[UI.view]();
   fitRoll();
   $('undo').disabled = !past.length; $('redo').disabled = !future.length;
   updatePlayBtn();
