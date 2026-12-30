@@ -100,6 +100,16 @@
     .pad.on { background: var(--mc); border-color: var(--mc); color: #111; font-weight: 800; }
     .pad.hold { background: color-mix(in srgb, var(--mc) 38%, var(--panel)); border-color: transparent; }
     .pad.now { outline: 3px solid var(--good); outline-offset: -3px; }
+    .steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 8px; }
+    .steps button { padding: 0; min-width: 0; height: 56px; font-size: 1.2rem; font-weight: 800; line-height: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+    .steps button small, .rnote small { font-size: .68rem; font-weight: 600; color: var(--muted); }
+    .steps button.on small, .rnote.on small { color: var(--bg); }
+    .steps button.tonic { border-color: #5a6172; }
+    #r-oct button { padding: 0 4px; font-size: 1rem; font-weight: 700; white-space: nowrap; }
+    #r-oct button[aria-label=Flat], #r-oct button[aria-label=Natural], #r-oct button[aria-label=Sharp] { font-size: 1.4rem; }
+    .rnote { flex: none; min-width: 52px; height: 56px; padding: 0 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 1.15rem; font-weight: 800; line-height: 1; border-radius: 14px; }
+    .rnote.on { background: var(--mc, var(--text)); border-color: var(--mc, var(--text)); color: #111; }
+    .pad span.nm small { display: block; font-size: .62rem; font-weight: 700; opacity: .75; margin-top: 1px; }
     .pad span.nm { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: .9rem; font-weight: 800; }
     #tapzone { height: 120px; border-radius: 18px; border: 2px dashed var(--accent); display: flex; align-items: center; justify-content: center;
       font-size: 1.2rem; font-weight: 800; color: var(--accent); background: rgba(255,181,71,.08); touch-action: none; user-select: none; margin-top: 10px; }
@@ -222,6 +232,11 @@
         <button id="r-clear">Clear</button>
       </div>
       <div id="tapzone" hidden>Tap here</div>
+      <h2>Scale steps <span id="r-scale-n" style="text-transform:none;letter-spacing:0;color:var(--text)"></span></h2>
+      <p class="hint">Tap a note, then its step of the scale. After a pick the next note is selected, so you can type a tune like 1 3 5 3.</p>
+      <div class="chips scrollx" id="r-notes"></div>
+      <div class="steps" id="r-steps"></div>
+      <div class="row" id="r-oct" style="margin-top:6px"></div>
       <h2>Rhythm ideas</h2>
       <div class="chips" id="presets"></div>
     </section>
@@ -946,14 +961,47 @@ function renderRhythm() {
     const d = document.createElement('div');
     d.className = 'pad' + (i % 4 === 0 ? ' beat' : '') + (on ? ' on' : hold ? ' hold' : '');
     d.dataset.i = i;
-    d.innerHTML = (on ? `<span class="nm">${nameOf(degMidi(on.d, on.a || 0))}</span>` : '') + (i % 4 === 0 ? (i / 4 + 1) : ['', 'e', '&', 'a'][i % 4]);
+    d.innerHTML = (on ? `<span class="nm">${degLabel(on)}<small>${nameOf(degMidi(on.d, on.a || 0))}</small></span>` : '') + (i % 4 === 0 ? (i / 4 + 1) : ['', 'e', '&', 'a'][i % 4]);
     pads.appendChild(d);
   }
+  renderSteps(m, ns, col);
   const box = $('presets'); box.innerHTML = '';
   RHYTHMS.forEach(([name, r]) => box.appendChild(btn(name, 'chip', () => {
     commit(() => { m.notes = refit(m.notes, r); });
     start('motif');
   })));
+}
+// ---- scale step of each motif note (1 = tonic) ----
+const degLabel = n => { const N = sc().st.length, o = Math.floor(n.d / N); return (mod(n.d, N) + 1) + (o > 0 ? '↑'.repeat(o) : o < 0 ? '↓'.repeat(-o) : '') + (n.a ? ACC_TXT[n.a] : ''); };
+function renderSteps(m, ns, col) {
+  const N = sc().st.length;
+  $('r-scale-n').textContent = `· ${key().n} ${sc().name}`;
+  if (!ns.some(n => n.s === UI.rSel)) UI.rSel = ns.length ? ns[0].s : -1;
+  const sel = ns.find(n => n.s === UI.rSel);
+  const nb = $('r-notes'); nb.innerHTML = ''; nb.style.setProperty('--mc', col);
+  if (!ns.length) nb.innerHTML = '<p class="hint" style="margin:0">Tap pads above to make notes first.</p>';
+  ns.forEach((n, i) => nb.appendChild(btn(`${degLabel(n)}<small>${nameOf(degMidi(n.d, n.a || 0))}</small>`, 'rnote' + (n === sel ? ' on' : ''), () => {
+    UI.rSel = n.s; tapNote(degMidi(n.d, n.a || 0)); renderRhythm();
+  }, { 'aria-label': `Note ${i + 1}` })));
+  const st = $('r-steps'); st.innerHTML = ''; st.style.gridTemplateColumns = `repeat(${N}, 1fr)`;
+  const o = sel ? Math.floor(sel.d / N) : 0;
+  const setNote = fn => {
+    if (!sel) return;
+    commit(() => { const x = motif(UI.motif).notes.find(q => q.s === sel.s); fn(x); tapNote(degMidi(x.d, x.a || 0)); });
+    if (P && P.mode !== 'motif') changedAudio();
+  };
+  for (let i = 0; i < N; i++) {
+    const d = o * N + i;
+    st.appendChild(btn(`${i + 1}<small>${nameOf(degMidi(d))}</small>`, (sel && sel.d === d ? 'on' : '') + (i === 0 ? ' tonic' : ''), () => {
+      setNote(x => { x.d = d; x.a = 0; });
+      const k = ns.indexOf(sel); if (k >= 0 && k < ns.length - 1) { UI.rSel = ns[k + 1].s; renderRhythm(); }   // on to the next note
+    }, { 'aria-label': `Scale step ${i + 1}` }));
+  }
+  st.querySelectorAll('button').forEach(b => (b.disabled = !sel));
+  const oc = $('r-oct'); oc.innerHTML = '';
+  [['↓ Low', 'Octave lower', x => { if (x.d - N >= -7) x.d -= N; }], ['♭', 'Flat', x => { x.a = Math.max(-1, (x.a || 0) - 1); }], ['♮', 'Natural', x => { x.a = 0; }],
+    ['♯', 'Sharp', x => { x.a = Math.min(1, (x.a || 0) + 1); }], ['High ↑', 'Octave higher', x => { if (x.d + N <= 14) x.d += N; }]]
+    .forEach(([t, l, fn]) => { const b = btn(t, '', () => setNote(fn), { 'aria-label': l }); b.disabled = !sel; oc.appendChild(b); });
 }
 // pads: tap = note on/off, drag from a note = length
 (() => {
@@ -976,6 +1024,7 @@ function renderRhythm() {
       m.notes.push(note);
     }
     tapNote(degMidi(note.d, note.a));
+    UI.rSel = note.s;
     g = { id: e.pointerId, note, start: i };
     afterEdit();
   });
